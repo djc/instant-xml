@@ -166,15 +166,13 @@ impl<'xml> Iterator for Deserializer<'_, 'xml> {
             return Some(Ok(node));
         }
 
-        let (prefix, local) = match self.context.next() {
-            Some(Ok(Node::Close { prefix, local })) => (prefix, local),
+        match self.context.next() {
+            Some(Ok(Node::Close { .. })) => {}
             item => return item,
-        };
+        }
 
-        if self.context.stack.len() == self.level - 1
-            && local == self.parent.local
-            && prefix == self.parent.prefix
-        {
+        // `Context` has already checked that the name matches the element it closes
+        if self.context.stack.len() == self.level - 1 {
             self.done = true;
             return None;
         }

@@ -635,9 +635,9 @@ impl<'xml> Iterator for Context<'xml> {
             }));
         }
 
-        loop {
+        let item = loop {
             let rest = &self.input.as_bytes()[self.pos..];
-            return match rest {
+            break match rest {
                 [] if self.stack.is_empty() => None,
                 [] => Some(Err(Error::UnexpectedEndOfStream)),
                 [b'<', b'/', ..] => Some(self.close()),
@@ -665,7 +665,15 @@ impl<'xml> Iterator for Context<'xml> {
                     Err(error) => Some(Err(error)),
                 },
             };
+        };
+
+        // An error might leave the state inconsistent, so stop tokenizing
+        if let Some(Err(_)) = &item {
+            self.pos = self.input.len();
+            self.attributes.clear();
         }
+
+        item
     }
 }
 
@@ -1097,6 +1105,17 @@ mod tests {
 
     fn tokenize_all(input: &str) -> Result<Vec<Node<'_>>, Error> {
         Context::new(input).collect()
+    }
+
+    #[test]
+    fn tokenize_after_error() {
+        for input in ["<a><b c='\u{f000}", "<a><b c='1' d=", "<a><b c='1' d='<'/>"] {
+            let mut context = Context::new(input);
+            assert!(context.next().unwrap().is_ok(), "{input:?}");
+            assert!(context.next().unwrap().is_err(), "{input:?}");
+            let next = context.next().unwrap().unwrap_err();
+            assert_eq!(next, Error::UnexpectedEndOfStream, "{input:?}");
+        }
     }
 
     #[test]

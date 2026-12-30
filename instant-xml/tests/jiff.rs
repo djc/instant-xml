@@ -1,6 +1,9 @@
 #![cfg(feature = "jiff")]
 
-use jiff::{Timestamp, civil, tz::Offset};
+use jiff::{
+    Timestamp, ZonedDateTime, civil,
+    tz::{Offset, TimeZone},
+};
 use similar_asserts::assert_eq;
 
 use instant_xml::{FromXml, ToXml, from_str, to_string};
@@ -27,6 +30,31 @@ fn timestamp() {
 
     let civil = "<Test><dt>2022-11-21T21:17:23</dt></Test>";
     assert!(from_str::<Test<Timestamp>>(civil).is_err());
+}
+
+#[test]
+fn zoned_datetime() {
+    let dt = civil::date(2022, 11, 21).at(21, 17, 23, 0);
+    let tz = TimeZone::fixed(Offset::from_hours(1).unwrap());
+    let test = Test {
+        dt: tz.to_zoned_datetime(dt).unwrap(),
+    };
+    let xml = "<Test><dt>2022-11-21T21:17:23+01:00</dt></Test>";
+    assert_eq!(to_string(&test).unwrap(), xml);
+    assert_eq!(from_str::<Test<ZonedDateTime>>(xml).unwrap(), test);
+
+    let test = Test {
+        dt: TimeZone::UTC.to_zoned_datetime(dt).unwrap(),
+    };
+    let xml = "<Test><dt>2022-11-21T21:17:23+00:00</dt></Test>";
+    assert_eq!(to_string(&test).unwrap(), xml);
+    assert_eq!(from_str::<Test<ZonedDateTime>>(xml).unwrap(), test);
+
+    let zulu = xml.replace("+00:00", "Z");
+    assert_eq!(from_str::<Test<ZonedDateTime>>(&zulu).unwrap(), test);
+
+    let civil = "<Test><dt>2022-11-21T21:17:23</dt></Test>";
+    assert!(from_str::<Test<ZonedDateTime>>(civil).is_err());
 }
 
 #[test]

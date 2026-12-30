@@ -14,7 +14,6 @@ readme = "../README.md"
 chrono = { version = "0.4.23", optional = true }
 jiff = { version = "1", default-features = false, features = ["std"], optional = true }
 macros = { package = "instant-xml-macros", version = "0.7.4", path = "../instant-xml-macros" }
-xmlparser = "0.13.3"
 
 [dev-dependencies]
 bencher = "0.1.5"

@@ -479,7 +479,12 @@ pub enum Error {
     /// Invalid XML entity encountered
     InvalidEntity(String),
     /// Error parsing XML
-    Parse(xmlparser::Error),
+    Parse {
+        /// What is wrong with the input
+        reason: &'static str,
+        /// Byte offset into the input at which the error was found
+        offset: usize,
+    },
     /// Other error
     Other(String),
     /// Unexpected end of XML stream
@@ -511,7 +516,7 @@ impl fmt::Display for Error {
         match self {
             Self::Format(_) => write!(f, "format error"),
             Self::InvalidEntity(entity) => write!(f, "invalid entity: {entity}"),
-            Self::Parse(_) => write!(f, "parse error"),
+            Self::Parse { reason, offset } => write!(f, "parse error at byte {offset}: {reason}"),
             Self::Other(msg) => write!(f, "other: {msg}"),
             Self::UnexpectedEndOfStream => f.write_str("unexpected end of stream"),
             Self::UnexpectedValue(value) => write!(f, "unexpected value: '{value}'"),
@@ -532,7 +537,6 @@ impl StdError for Error {
     fn source(&self) -> Option<&(dyn StdError + 'static)> {
         match self {
             Self::Format(err) => Some(err),
-            Self::Parse(err) => Some(err),
             _ => None,
         }
     }
@@ -541,12 +545,6 @@ impl StdError for Error {
 impl From<fmt::Error> for Error {
     fn from(err: fmt::Error) -> Self {
         Self::Format(err)
-    }
-}
-
-impl From<xmlparser::Error> for Error {
-    fn from(err: xmlparser::Error) -> Self {
-        Self::Parse(err)
     }
 }
 

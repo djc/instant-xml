@@ -735,12 +735,7 @@ pub fn borrow_cow_str<'a, 'xml: 'a>(
         return Err(Error::DuplicateValue(field));
     }
 
-    match deserializer.take_str()? {
-        Some(value) => into.inner = Some(value),
-        None => return Ok(()),
-    };
-
-    deserializer.ignore()?;
+    into.inner = Some(take_borrowed_str(deserializer)?);
     Ok(())
 }
 

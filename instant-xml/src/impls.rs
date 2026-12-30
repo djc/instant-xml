@@ -8,7 +8,7 @@ use std::{any::type_name, marker::PhantomData};
 #[cfg(feature = "chrono")]
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 #[cfg(feature = "jiff")]
-use jiff::{Timestamp, civil};
+use jiff::{Timestamp, ZonedDateTime, civil, fmt::temporal::Pieces, tz::TimeZone};
 
 use crate::ser::Context;
 use crate::{Accumulate, Deserializer, Error, FromXml, Id, Kind, Serializer, ToXml};
@@ -857,6 +857,62 @@ impl<'xml> FromXml<'xml> for Timestamp {
                 Ok(())
             }
             Err(_) => Err(Error::Other("invalid date/time".into())),
+        }
+    }
+
+    type Accumulator = Option<Self>;
+    const KIND: Kind = Kind::Scalar;
+}
+
+#[cfg(feature = "jiff")]
+impl ToXml for ZonedDateTime {
+    fn serialize<W: fmt::Write + ?Sized>(
+        &self,
+        field: Option<Id<'_>>,
+        serializer: &mut Serializer<'_, W>,
+    ) -> Result<(), Error> {
+        // XML Schema has no syntax for time zone names, so emit only the offset
+        let display = self.timestamp().display_with_offset(self.offset());
+        DisplayToXml(&display).serialize(field, serializer)
+    }
+}
+
+#[cfg(feature = "jiff")]
+impl<'xml> FromXml<'xml> for ZonedDateTime {
+    #[inline]
+    fn matches(id: Id<'_>, field: Option<Id<'_>>) -> bool {
+        match field {
+            Some(field) => id == field,
+            None => false,
+        }
+    }
+
+    fn deserialize<'cx>(
+        into: &mut Self::Accumulator,
+        field: &'static str,
+        deserializer: &mut Deserializer<'cx, 'xml>,
+    ) -> Result<(), Error> {
+        if into.is_some() {
+            return Err(Error::DuplicateValue(field));
+        }
+
+        let Some(value) = deserializer.take_str()? else {
+            return Ok(());
+        };
+
+        let err = || Error::Other("invalid date/time".into());
+        let pieces = Pieces::parse(value.as_ref()).map_err(|_| err())?;
+        let (Some(time), Some(offset)) = (pieces.time(), pieces.to_numeric_offset()) else {
+            return Err(err());
+        };
+
+        let dt = pieces.date().to_datetime(time);
+        match TimeZone::fixed(offset).to_zoned_datetime(dt) {
+            Ok(zdt) => {
+                *into = Some(zdt);
+                Ok(())
+            }
+            Err(_) => Err(err()),
         }
     }
 

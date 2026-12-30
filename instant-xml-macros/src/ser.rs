@@ -68,12 +68,12 @@ fn serialize_scalar_enum(
 
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     quote!(
-        impl #impl_generics ToXml for #ident #ty_generics #where_clause {
+        impl #impl_generics ::instant_xml::ToXml for #ident #ty_generics #where_clause {
             fn serialize<W: ::core::fmt::Write + ?::core::marker::Sized>(
                 &self,
                 field: Option<::instant_xml::Id<'_>>,
-                serializer: &mut instant_xml::Serializer<W>,
-            ) -> ::std::result::Result<(), instant_xml::Error> {
+                serializer: &mut ::instant_xml::Serializer<W>,
+            ) -> ::std::result::Result<(), ::instant_xml::Error> {
                 let element = match field {
                     Some(id) => {
                         let element = serializer.write_start(id.name, id.ns, None::<::instant_xml::ser::Context<0>>)?;
@@ -153,12 +153,14 @@ fn serialize_forward_enum(
 
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     quote!(
-        impl #impl_generics ToXml for #ident #ty_generics #where_clause {
+        impl #impl_generics ::instant_xml::ToXml for #ident #ty_generics #where_clause {
             fn serialize<W: ::core::fmt::Write + ?::core::marker::Sized>(
                 &self,
                 field: Option<::instant_xml::Id<'_>>,
-                serializer: &mut instant_xml::Serializer<W>,
-            ) -> ::std::result::Result<(), instant_xml::Error> {
+                serializer: &mut ::instant_xml::Serializer<W>,
+            ) -> ::std::result::Result<(), ::instant_xml::Error> {
+                use ::instant_xml::ToXml as _;
+
                 match self {
                     #variants
                 }
@@ -216,12 +218,14 @@ fn serialize_struct(
     let ident = &input.ident;
 
     quote!(
-        impl #impl_generics ToXml for #ident #ty_generics #where_clause {
+        impl #impl_generics ::instant_xml::ToXml for #ident #ty_generics #where_clause {
             fn serialize<W: ::core::fmt::Write + ?::core::marker::Sized>(
                 &self,
                 field: Option<::instant_xml::Id<'_>>,
-                serializer: &mut instant_xml::Serializer<W>,
-            ) -> ::std::result::Result<(), instant_xml::Error> {
+                serializer: &mut ::instant_xml::Serializer<W>,
+            ) -> ::std::result::Result<(), ::instant_xml::Error> {
+                use ::instant_xml::ToXml as _;
+
                 // Start tag
                 #context
                 let element = serializer.write_start(#tag, #default_namespace, Some(new))?;
@@ -287,12 +291,14 @@ fn serialize_inline_struct(
     let (impl_generics, ty_generics, where_clause) = generics.split_for_impl();
     let ident = &input.ident;
     quote!(
-        impl #impl_generics ToXml for #ident #ty_generics #where_clause {
+        impl #impl_generics ::instant_xml::ToXml for #ident #ty_generics #where_clause {
             fn serialize<W: ::core::fmt::Write + ?::core::marker::Sized>(
                 &self,
                 field: Option<::instant_xml::Id<'_>>,
-                serializer: &mut instant_xml::Serializer<W>,
-            ) -> ::std::result::Result<(), instant_xml::Error> {
+                serializer: &mut ::instant_xml::Serializer<W>,
+            ) -> ::std::result::Result<(), ::instant_xml::Error> {
+                use ::instant_xml::ToXml as _;
+
                 #out
                 Ok(())
             }
@@ -466,13 +472,13 @@ impl StructOutput {
             quote!(#path(&self.#field_name, serializer)?;)
         } else if field_meta.direct {
             quote!(
-                <#no_lifetime_type as ToXml>::serialize(
+                <#no_lifetime_type as ::instant_xml::ToXml>::serialize(
                     &self.#field_name, None, serializer
                 )?;
             )
         } else {
             quote!(
-                <#no_lifetime_type as ToXml>::serialize(
+                <#no_lifetime_type as ::instant_xml::ToXml>::serialize(
                     &self.#field_name,
                     Some(::instant_xml::Id { ns: #ns, name: #tag }),
                     serializer,

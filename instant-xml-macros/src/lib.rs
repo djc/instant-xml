@@ -226,13 +226,6 @@ impl VariantMeta {
             Some((
                 _,
                 syn::Expr::Lit(syn::ExprLit {
-                    lit: syn::Lit::Str(ref lit),
-                    ..
-                }),
-            )) => Some(lit.to_token_stream()),
-            Some((
-                _,
-                syn::Expr::Lit(syn::ExprLit {
                     lit: syn::Lit::Int(ref lit),
                     ..
                 }),

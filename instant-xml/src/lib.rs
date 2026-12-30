@@ -143,7 +143,7 @@
 //!   assert_eq!(to_string(&c).unwrap(), "<Container><status>Active</status></Container>");
 //!   ```
 //!
-//!   Variants can use `#[xml(rename = "...")]` or string/integer discriminants. The enum
+//!   Variants can use `#[xml(rename = "...")]` or integer discriminants. The enum
 //!   uses the namespace of the field it is used in; `ns(...)` is not allowed on the enum.
 //!
 //! - **`forward`** *(enums only)* - forwards to inner type's element name.

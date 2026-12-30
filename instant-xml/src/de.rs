@@ -624,7 +624,8 @@ impl<'xml> Iterator for Context<'xml> {
         loop {
             let rest = &self.input.as_bytes()[self.pos..];
             return match rest {
-                [] => None,
+                [] if self.stack.is_empty() => None,
+                [] => Some(Err(Error::UnexpectedEndOfStream)),
                 [b'<', b'/', ..] => Some(self.close()),
                 [b'<', b'!', ..] if rest.starts_with(b"<!--") => match self.comment() {
                     Ok(()) => continue,
@@ -1064,6 +1065,9 @@ mod tests {
             "<a b='c'd='e'/>",
             "<a b='c",
             "<a",
+            "<a>",
+            "<a><b></b>",
+            "<a>x",
             "<a></b>",
             "</a>",
             "<a:b:c/>",

@@ -6,8 +6,6 @@ use std::mem;
 use std::ops::{Deref, DerefMut};
 use std::str::{self, FromStr};
 
-use xmlparser::{ElementEnd, Token, Tokenizer};
-
 use crate::impls::{CowStrAccumulator, OptionAccumulator};
 use crate::{Accumulate, Error, FromXml, Id};
 
@@ -183,7 +181,9 @@ impl<'xml> Iterator for Deserializer<'_, 'xml> {
 }
 
 struct Context<'xml> {
-    parser: Tokenizer<'xml>,
+    input: &'xml str,
+    pos: usize,
+    root: bool,
     stack: Vec<Level<'xml>>,
     /// Attributes of the element that was last opened, yielded starting from `next`
     attributes: Vec<Attribute<'xml>>,
@@ -196,12 +196,355 @@ struct Context<'xml> {
 impl<'xml> Context<'xml> {
     fn new(input: &'xml str) -> Self {
         Self {
-            parser: Tokenizer::from(input),
+            input,
+            pos: match input.starts_with('\u{feff}') {
+                true => 3,
+                false => 0,
+            },
+            root: false,
             stack: Vec::new(),
             attributes: Vec::new(),
             next: 0,
             empty: false,
             limits: Limits::default(),
+        }
+    }
+
+    fn open(&mut self) -> Result<Node<'xml>, Error> {
+        if self.stack.len() >= self.limits.max_levels {
+            return Err(Error::Other(
+                "maximum number of nested element levels exceeded".to_owned(),
+            ));
+        } else if self.stack.is_empty() && self.root {
+            return Err(self.error("element after root element"));
+        }
+
+        self.root = true;
+        self.attributes.clear();
+        self.next = 0;
+        self.pos += 1;
+        let (prefix, local) = self.qname()?;
+        let mut level = Level {
+            local,
+            prefix,
+            default_ns: None,
+            prefixes: BTreeMap::new(),
+        };
+
+        let bytes = self.input.as_bytes();
+        self.empty = loop {
+            let space = self.skip_spaces();
+            match bytes.get(self.pos) {
+                Some(b'>') => {
+                    self.pos += 1;
+                    break false;
+                }
+                Some(b'/') => {
+                    self.pos += 1;
+                    self.expect(b'>')?;
+                    break true;
+                }
+                Some(_) if space => {}
+                Some(_) => return Err(self.error("expected whitespace before attribute")),
+                None => return Err(Error::UnexpectedEndOfStream),
+            }
+
+            let (prefix, local) = self.qname()?;
+            self.skip_spaces();
+            self.expect(b'=')?;
+            self.skip_spaces();
+            let (value, entity) = self.value()?;
+            match (prefix, local) {
+                (None, "xmlns") => level.default_ns = Some(value),
+                (Some("xmlns"), _) => {
+                    if level.prefixes.len() >= self.limits.max_ns_declarations {
+                        return Err(Error::Other(
+                            "maximum number of namespace declarations exceeded".to_owned(),
+                        ));
+                    }
+
+                    level.prefixes.insert(local, value);
+                }
+                _ => {
+                    if self.attributes.len() >= self.limits.max_attributes {
+                        return Err(Error::Other(
+                            "maximum number of attributes exceeded".to_owned(),
+                        ));
+                    }
+
+                    self.attributes.push(Attribute {
+                        prefix,
+                        local,
+                        value: match entity {
+                            true => decode(value)?,
+                            false => Cow::Borrowed(value),
+                        },
+                    });
+                }
+            }
+        };
+
+        let element = Element {
+            local,
+            prefix,
+            default_ns: level.default_ns,
+        };
+
+        self.stack.push(level);
+        Ok(Node::Open(element))
+    }
+
+    fn close(&mut self) -> Result<Node<'xml>, Error> {
+        self.pos += 2;
+        let (prefix, local) = self.qname()?;
+        self.skip_spaces();
+        self.expect(b'>')?;
+
+        let Some(level) = self.stack.pop() else {
+            return Err(Error::UnexpectedState("closing element without parent"));
+        };
+
+        match local == level.local && prefix == level.prefix {
+            true => Ok(Node::Close { prefix, local }),
+            false => Err(Error::UnexpectedState("close element mismatch")),
+        }
+    }
+
+    /// Parse the XML declaration: a version, then optionally an encoding and standalone status
+    fn declaration(&mut self) -> Result<(), Error> {
+        self.pos += 5;
+        let mut seen = 0;
+        loop {
+            let space = self.skip_spaces();
+            if seen > 0 && self.input[self.pos..].starts_with("?>") {
+                self.pos += 2;
+                return Ok(());
+            } else if !space {
+                return Err(self.error("invalid XML declaration"));
+            }
+
+            let name = self.name()?;
+            self.skip_spaces();
+            self.expect(b'=')?;
+            self.skip_spaces();
+            let (value, _) = self.value()?;
+            let valid = match (name, seen) {
+                ("version", 0) => value.strip_prefix("1.").is_some_and(|minor| {
+                    !minor.is_empty() && minor.bytes().all(|b| b.is_ascii_digit())
+                }),
+                ("encoding", 1) => {
+                    value.starts_with(|c: char| c.is_ascii_alphabetic())
+                        && value
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+                }
+                ("standalone", 1 | 2) => matches!(value, "yes" | "no"),
+                _ => false,
+            };
+
+            if !valid {
+                return Err(self.error("invalid XML declaration"));
+            }
+
+            seen = match name {
+                "version" => 1,
+                "encoding" => 2,
+                _ => 3,
+            };
+        }
+    }
+
+    /// Parse character data up to the next markup
+    ///
+    /// Yields `None` for whitespace outside of the root element.
+    fn text(&mut self) -> Result<Option<Cow<'xml, str>>, Error> {
+        let bytes = self.input.as_bytes();
+        let start = self.pos;
+        let mut entity = false;
+        loop {
+            let scan = bytes[self.pos..]
+                .iter()
+                .position(|&b| CLASSES[b as usize] & TEXT != 0);
+            let Some(offset) = scan else {
+                self.pos = bytes.len();
+                break;
+            };
+
+            self.pos += offset;
+            match bytes[self.pos] {
+                b'<' => break,
+                b'&' => entity = true,
+                b'>' if bytes[start..self.pos].ends_with(b"]]") => {
+                    return Err(self.error("']]>' in text"));
+                }
+                b'>' => {}
+                _ => self.check_char()?,
+            }
+            self.pos += 1;
+        }
+
+        let text = &self.input[start..self.pos];
+        if !self.stack.is_empty() {
+            return match entity {
+                true => decode(text).map(Some),
+                false => Ok(Some(Cow::Borrowed(text))),
+            };
+        }
+
+        match text.bytes().all(|b| CLASSES[b as usize] & SPACE != 0) {
+            true => Ok(None),
+            false => Err(self.error("text outside of root element")),
+        }
+    }
+
+    /// Parse a quoted attribute value, also yielding whether it contains any entities
+    fn value(&mut self) -> Result<(&'xml str, bool), Error> {
+        let bytes = self.input.as_bytes();
+        let quote = match bytes.get(self.pos) {
+            Some(&quote @ (b'"' | b'\'')) => quote,
+            Some(_) => return Err(self.error("expected quote")),
+            None => return Err(Error::UnexpectedEndOfStream),
+        };
+
+        self.pos += 1;
+        let start = self.pos;
+        let mut entity = false;
+        loop {
+            let scan = bytes[self.pos..]
+                .iter()
+                .position(|&b| CLASSES[b as usize] & VALUE != 0);
+            let Some(offset) = scan else {
+                return Err(Error::UnexpectedEndOfStream);
+            };
+
+            self.pos += offset;
+            match bytes[self.pos] {
+                b if b == quote => break,
+                b'"' | b'\'' => {}
+                b'&' => entity = true,
+                b'<' => return Err(self.error("'<' in attribute value")),
+                _ => self.check_char()?,
+            }
+            self.pos += 1;
+        }
+
+        let value = &self.input[start..self.pos];
+        self.pos += 1;
+        Ok((value, entity))
+    }
+
+    fn comment(&mut self) -> Result<(), Error> {
+        let start = self.pos + 4;
+        let Some(len) = self.input[start..].find("--") else {
+            return Err(Error::UnexpectedEndOfStream);
+        };
+
+        let end = start + len;
+        if self.input.as_bytes().get(end + 2) != Some(&b'>') {
+            return Err(self.error("'--' in comment"));
+        }
+
+        self.check_chars(start, end)?;
+        self.pos = end + 3;
+        Ok(())
+    }
+
+    fn cdata(&mut self) -> Result<Node<'xml>, Error> {
+        let start = self.pos + 9;
+        let Some(len) = self.input[start..].find("]]>") else {
+            return Err(Error::UnexpectedEndOfStream);
+        };
+
+        let end = start + len;
+        self.check_chars(start, end)?;
+        self.pos = end + 3;
+        Ok(Node::Text(Cow::Borrowed(&self.input[start..end])))
+    }
+
+    /// Parse a qualified name into its prefix and local name
+    fn qname(&mut self) -> Result<(Option<&'xml str>, &'xml str), Error> {
+        let name = self.name()?;
+        if self.input.as_bytes().get(self.pos) != Some(&b':') {
+            return Ok((None, name));
+        }
+
+        self.pos += 1;
+        Ok((Some(name), self.name()?))
+    }
+
+    /// Parse a name that does not contain a colon
+    fn name(&mut self) -> Result<&'xml str, Error> {
+        let bytes = self.input.as_bytes();
+        let start = self.pos;
+        let mut pos = start;
+        match bytes.get(pos) {
+            Some(b'A'..=b'Z' | b'a'..=b'z' | b'_') => pos += 1,
+            Some(128..) if self.input[pos..].starts_with(name_start_char) => {}
+            _ => return Err(self.error("invalid name")),
+        }
+
+        loop {
+            match bytes.get(pos) {
+                Some(&b) if CLASSES[b as usize] & NAME != 0 => pos += 1,
+                Some(128..) => match self.input[pos..].chars().next() {
+                    Some(c) if name_char(c) => pos += c.len_utf8(),
+                    _ => break,
+                },
+                _ => break,
+            }
+        }
+
+        self.pos = pos;
+        Ok(&self.input[start..pos])
+    }
+
+    fn check_chars(&mut self, start: usize, end: usize) -> Result<(), Error> {
+        let bytes = self.input.as_bytes();
+        for pos in start..end {
+            if CLASSES[bytes[pos] as usize] & INVALID != 0 {
+                self.pos = pos;
+                self.check_char()?;
+            }
+        }
+
+        Ok(())
+    }
+
+    /// Check that the character at the current position is allowed in XML
+    ///
+    /// Only called for bytes that might start a forbidden character: control characters
+    /// other than whitespace and the first byte of the non-characters U+FFFE and U+FFFF.
+    fn check_char(&self) -> Result<(), Error> {
+        match &self.input.as_bytes()[self.pos..] {
+            [0xef, 0xbf, 0xbe | 0xbf, ..] | [..b' ', ..] => Err(self.error("invalid character")),
+            _ => Ok(()),
+        }
+    }
+
+    fn expect(&mut self, byte: u8) -> Result<(), Error> {
+        match self.input.as_bytes().get(self.pos) {
+            Some(&b) if b == byte => {
+                self.pos += 1;
+                Ok(())
+            }
+            Some(_) => Err(self.error("unexpected character")),
+            None => Err(Error::UnexpectedEndOfStream),
+        }
+    }
+
+    fn skip_spaces(&mut self) -> bool {
+        let start = self.pos;
+        while let Some(b' ' | b'\t' | b'\n' | b'\r') = self.input.as_bytes().get(self.pos) {
+            self.pos += 1;
+        }
+
+        self.pos != start
+    }
+
+    fn error(&self, reason: &'static str) -> Error {
+        Error::Parse {
+            reason,
+            offset: self.pos,
         }
     }
 
@@ -279,153 +622,91 @@ impl<'xml> Iterator for Context<'xml> {
         }
 
         loop {
-            match self.parser.next()? {
-                Ok(Token::ElementStart { prefix, local, .. }) => {
-                    if self.stack.len() >= self.limits.max_levels {
-                        return Some(Err(Error::Other(
-                            "maximum number of nested element levels exceeded".to_owned(),
-                        )));
-                    }
-
-                    self.attributes.clear();
-                    self.next = 0;
-                    let prefix = prefix.as_str();
-                    self.stack.push(Level {
-                        local: local.as_str(),
-                        prefix: match prefix.is_empty() {
-                            true => None,
-                            false => Some(prefix),
-                        },
-                        default_ns: None,
-                        prefixes: BTreeMap::new(),
-                    });
-                }
-                Ok(Token::ElementEnd { end, .. }) => match end {
-                    ElementEnd::Open => {
-                        let Some(level) = self.stack.last() else {
-                            return Some(Err(Error::UnexpectedState(
-                                "opening element with no parent",
-                            )));
-                        };
-
-                        let element = Element {
-                            local: level.local,
-                            prefix: level.prefix,
-                            default_ns: level.default_ns,
-                        };
-
-                        return Some(Ok(Node::Open(element)));
-                    }
-                    ElementEnd::Close(prefix, v) => {
-                        let Some(level) = self.stack.pop() else {
-                            return Some(Err(Error::UnexpectedState(
-                                "closing element without parent",
-                            )));
-                        };
-
-                        let prefix = match prefix.is_empty() {
-                            true => None,
-                            false => Some(prefix.as_str()),
-                        };
-
-                        return Some(match v.as_str() == level.local && prefix == level.prefix {
-                            true => Ok(Node::Close {
-                                prefix,
-                                local: level.local,
-                            }),
-                            false => Err(Error::UnexpectedState("close element mismatch")),
-                        });
-                    }
-                    ElementEnd::Empty => {
-                        let Some(level) = self.stack.last() else {
-                            return Some(Err(Error::UnexpectedState(
-                                "opening element with no parent",
-                            )));
-                        };
-
-                        self.empty = true;
-                        let element = Element {
-                            local: level.local,
-                            prefix: level.prefix,
-                            default_ns: level.default_ns,
-                        };
-
-                        return Some(Ok(Node::Open(element)));
-                    }
+            let rest = &self.input.as_bytes()[self.pos..];
+            return match rest {
+                [] => None,
+                [b'<', b'/', ..] => Some(self.close()),
+                [b'<', b'!', ..] if rest.starts_with(b"<!--") => match self.comment() {
+                    Ok(()) => continue,
+                    Err(error) => Some(Err(error)),
                 },
-                Ok(Token::Attribute {
-                    prefix,
-                    local,
-                    value,
-                    ..
-                }) => {
-                    if prefix.is_empty() && local.as_str() == "xmlns" {
-                        match self.stack.last_mut() {
-                            Some(level) => level.default_ns = Some(value.as_str()),
-                            None => {
-                                return Some(Err(Error::UnexpectedState(
-                                    "attribute without element context",
-                                )));
-                            }
-                        }
-                    } else if prefix.as_str() == "xmlns" {
-                        match self.stack.last_mut() {
-                            Some(level) => {
-                                if level.prefixes.len() >= self.limits.max_ns_declarations {
-                                    return Some(Err(Error::Other(
-                                        "maximum number of namespace declarations exceeded"
-                                            .to_owned(),
-                                    )));
-                                }
-
-                                level.prefixes.insert(local.as_str(), value.as_str());
-                            }
-                            None => {
-                                return Some(Err(Error::UnexpectedState(
-                                    "attribute without element context",
-                                )));
-                            }
-                        }
-                    } else {
-                        if self.attributes.len() >= self.limits.max_attributes {
-                            return Some(Err(Error::Other(
-                                "maximum number of attributes exceeded".to_owned(),
-                            )));
-                        }
-
-                        let value = match decode(value.as_str()) {
-                            Ok(value) => value,
-                            Err(e) => return Some(Err(e)),
-                        };
-
-                        self.attributes.push(Attribute {
-                            prefix: match prefix.is_empty() {
-                                true => None,
-                                false => Some(prefix.as_str()),
-                            },
-                            local: local.as_str(),
-                            value,
-                        });
+                [b'<', b'!', ..] if rest.starts_with(b"<![CDATA[") && !self.stack.is_empty() => {
+                    Some(self.cdata())
+                }
+                [b'<', b'?', ..]
+                    if rest.starts_with(b"<?xml ")
+                        && matches!(&self.input[..self.pos], "" | "\u{feff}") =>
+                {
+                    match self.declaration() {
+                        Ok(()) => continue,
+                        Err(error) => Some(Err(error)),
                     }
                 }
-                Ok(Token::Text { text }) => {
-                    return Some(decode(text.as_str()).map(Node::Text));
-                }
-                Ok(Token::Cdata { text, .. }) => {
-                    return Some(Ok(Node::Text(Cow::Borrowed(text.as_str()))));
-                }
-                Ok(token @ Token::Declaration { .. }) => {
-                    if !self.stack.is_empty() {
-                        return Some(Err(Error::UnexpectedToken(format!("{token:?}"))));
-                    }
-                }
-                Ok(Token::Comment { .. }) => continue,
-                Ok(token) => return Some(Err(Error::UnexpectedToken(format!("{token:?}")))),
-                Err(e) => return Some(Err(Error::Parse(e))),
-            }
+                [b'<', b'!' | b'?', ..] => Some(Err(self.error("unsupported markup"))),
+                [b'<', ..] => Some(self.open()),
+                _ => match self.text() {
+                    Ok(Some(text)) => Some(Ok(Node::Text(text))),
+                    Ok(None) => continue,
+                    Err(error) => Some(Err(error)),
+                },
+            };
         }
     }
 }
+
+/// Valid non-ASCII name characters per <https://www.w3.org/TR/xml/#NT-NameChar>
+fn name_char(c: char) -> bool {
+    name_start_char(c) || matches!(c, '\u{B7}' | '\u{300}'..='\u{36F}' | '\u{203F}'..='\u{2040}')
+}
+
+/// Valid non-ASCII name start characters per <https://www.w3.org/TR/xml/#NT-NameStartChar>
+fn name_start_char(c: char) -> bool {
+    matches!(
+        c,
+        '\u{C0}'..='\u{D6}'
+            | '\u{D8}'..='\u{F6}'
+            | '\u{F8}'..='\u{2FF}'
+            | '\u{370}'..='\u{37D}'
+            | '\u{37F}'..='\u{1FFF}'
+            | '\u{200C}'..='\u{200D}'
+            | '\u{2070}'..='\u{218F}'
+            | '\u{2C00}'..='\u{2FEF}'
+            | '\u{3001}'..='\u{D7FF}'
+            | '\u{F900}'..='\u{FDCF}'
+            | '\u{FDF0}'..='\u{FFFD}'
+            | '\u{10000}'..='\u{EFFFF}'
+    )
+}
+
+/// Classes for each byte value, as a combination of the flags below
+const CLASSES: [u8; 256] = {
+    let mut classes = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        classes[i] = match i as u8 {
+            b' ' | b'\t' | b'\n' | b'\r' => SPACE,
+            b'<' | b'&' => TEXT | VALUE,
+            b'>' => TEXT,
+            b'"' | b'\'' => VALUE,
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'.' => NAME,
+            ..b' ' | 0xef => TEXT | VALUE | INVALID,
+            _ => 0,
+        };
+        i += 1;
+    }
+    classes
+};
+
+/// Bytes that need a closer look in text
+const TEXT: u8 = 1;
+/// Bytes that need a closer look in attribute values
+const VALUE: u8 = 1 << 1;
+/// ASCII bytes that are allowed in names
+const NAME: u8 = 1 << 2;
+/// Whitespace
+const SPACE: u8 = 1 << 3;
+/// Bytes that might start a character that is not allowed in XML
+const INVALID: u8 = 1 << 4;
 
 /// Deserialize a borrowed `Cow<str>` value
 ///
@@ -732,6 +1013,82 @@ impl<T> DerefMut for Mut<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tokenize() {
+        let input = "\u{feff}<?xml version='1.0' encoding=\"UTF-8\"?>\n<!-- c -->\
+            <a:b xmlns:a='urn:a' c = \"1 &lt; 2\">x<d\n/><![CDATA[<&>]]>]] ></a:b >\n";
+        let nodes = Context::new(input)
+            .map(|node| node.map(|node| format!("{node:?}")))
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+
+        assert_eq!(
+            nodes,
+            [
+                r#"Open(Element { local: "b", default_ns: None, prefix: Some("a") })"#,
+                r#"Attribute(Attribute { prefix: None, local: "c", value: "1 < 2" })"#,
+                r#"Text("x")"#,
+                r#"Open(Element { local: "d", default_ns: None, prefix: None })"#,
+                r#"Close { prefix: None, local: "d" }"#,
+                r#"Text("<&>")"#,
+                r#"Text("]] >")"#,
+                r#"Close { prefix: Some("a"), local: "b" }"#,
+            ]
+        );
+    }
+
+    #[test]
+    fn tokenize_well_formed() {
+        for input in [
+            "<a/>",
+            "<a></a >",
+            "<a\n b = 'c'\td=\"'\"/>",
+            "<é:ñ xmlns:é='urn:ü' é:à·='1'/>",
+            "<?xml version='1.1' standalone='yes'?><a/><!-- c -->\n",
+            "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\" ?><a/>",
+        ] {
+            assert!(tokenize_all(input).is_ok(), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn tokenize_malformed() {
+        for input in [
+            "<a>\u{1}</a>",
+            "<a b='\u{ffff}'/>",
+            "<a b='<'/>",
+            "<a>]]></a>",
+            "<a b=c/>",
+            "<a b/>",
+            "<a b='c'd='e'/>",
+            "<a b='c",
+            "<a",
+            "<a></b>",
+            "</a>",
+            "<a:b:c/>",
+            "<:a/>",
+            "<1a/>",
+            "<a/><b/>",
+            "<a/>x",
+            "x<a/>",
+            "<a><!-- -- --></a>",
+            "<a><!-- x</a>",
+            "<a><![CDATA[x</a>",
+            "<a><?pi?></a>",
+            "<!DOCTYPE a><a/>",
+            " <?xml version='1.0'?><a/>",
+            "<?xml version='2.0'?><a/>",
+            "<?xml encoding='UTF-8'?><a/>",
+            "<?xml version='1.0' standalone='yes' encoding='UTF-8'?><a/>",
+        ] {
+            assert!(tokenize_all(input).is_err(), "{input:?}");
+        }
+    }
+
+    fn tokenize_all(input: &str) -> Result<Vec<Node<'_>>, Error> {
+        Context::new(input).collect()
+    }
 
     #[test]
     fn test_decode() {

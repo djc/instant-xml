@@ -9,7 +9,7 @@ cargo-fuzz = true
 
 [dependencies]
 instant-xml = { path = "../instant-xml" }
-libfuzzer-sys = "0.4"
+libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
 
 [[bin]]
 name = "any_element"
@@ -21,6 +21,13 @@ bench = false
 [[bin]]
 name = "roundtrip"
 path = "fuzz_targets/roundtrip.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "values"
+path = "fuzz_targets/values.rs"
 test = false
 doc = false
 bench = false

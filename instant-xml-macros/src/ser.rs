@@ -42,6 +42,14 @@ fn serialize_scalar_enum(
     data: &syn::DataEnum,
     meta: ContainerMeta<'_>,
 ) -> TokenStream {
+    if meta.ns.uri.is_some() || !meta.ns.prefixes.is_empty() {
+        return syn::Error::new(
+            input.span(),
+            "scalar enums cannot have namespace declarations",
+        )
+        .to_compile_error();
+    }
+
     let ident = &input.ident;
     let mut variants = TokenStream::new();
 
@@ -56,8 +64,6 @@ fn serialize_scalar_enum(
         variants.extend(quote!(#ident::#v_ident => #serialize_as,));
     }
 
-    let default_namespace = meta.default_namespace();
-
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
     quote!(
         impl #impl_generics ToXml for #ident #ty_generics #where_clause {
@@ -68,7 +74,7 @@ fn serialize_scalar_enum(
             ) -> ::std::result::Result<(), instant_xml::Error> {
                 let element = match field {
                     Some(id) => {
-                        let element = serializer.write_start(id.name, #default_namespace, None::<::instant_xml::ser::Context<0>>)?;
+                        let element = serializer.write_start(id.name, id.ns, None::<::instant_xml::ser::Context<0>>)?;
                         serializer.end_start()?;
                         Some(element)
                     }

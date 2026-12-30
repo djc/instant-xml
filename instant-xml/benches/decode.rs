@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::fmt::Write;
 
 use bencher::Bencher;
 use bencher::{benchmark_group, benchmark_main};
@@ -55,11 +56,46 @@ struct Element<'a> {
     inner: Cow<'a, str>,
 }
 
+fn decode_attributes(bench: &mut Bencher) {
+    let mut xml = String::with_capacity(64 * 1024);
+    xml.push_str("<Vertices>");
+    for i in 0..1024 {
+        let (x, y, z) = (i as f64 * 0.1, i as f64 * -0.2, i as f64 * 0.3);
+        write!(xml, r#"<Vertex x="{x:.4}" y="{y:.4}" z="{z:.4}"></Vertex>"#).unwrap();
+    }
+    xml.push_str("</Vertices>");
+
+    bench.bytes = xml.len() as u64;
+    bench.iter(|| {
+        from_str::<Vertices>(&xml).unwrap();
+    })
+}
+
+#[derive(Debug, FromXml)]
+struct Vertices {
+    #[allow(dead_code)]
+    vertices: Vec<Vertex>,
+}
+
+#[derive(Debug, FromXml)]
+struct Vertex {
+    #[allow(dead_code)]
+    #[xml(attribute)]
+    x: f64,
+    #[allow(dead_code)]
+    #[xml(attribute)]
+    y: f64,
+    #[allow(dead_code)]
+    #[xml(attribute)]
+    z: f64,
+}
+
 benchmark_group!(
     benches,
     decode_short_ascii,
     decode_longer_ascii,
     decode_short_escaped,
     decode_longer_escaped,
+    decode_attributes,
 );
 benchmark_main!(benches);

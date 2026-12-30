@@ -1,6 +1,6 @@
 [package]
 name = "instant-xml"
-version = "0.7.9"
+version = "0.8.0"
 edition = { workspace = true }
 rust-version = { workspace = true }
 workspace = ".."
@@ -13,7 +13,7 @@ readme = "../README.md"
 [dependencies]
 chrono = { version = "0.4.23", optional = true }
 jiff = { version = "1", default-features = false, features = ["std"], optional = true }
-macros = { package = "instant-xml-macros", version = "0.7.4", path = "../instant-xml-macros" }
+macros = { package = "instant-xml-macros", version = "0.8", path = "../instant-xml-macros" }
 
 [dev-dependencies]
 bencher = "0.1.5"

@@ -82,7 +82,7 @@ fn deserialize_scalar_enum(
     let type_str = ident.to_string();
 
     quote!(
-        impl #impl_generics FromXml<'xml> for #ident #ty_generics #where_clause {
+        impl #impl_generics ::instant_xml::FromXml<'xml> for #ident #ty_generics #where_clause {
             #[inline]
             fn matches(id: ::instant_xml::Id<'_>, field: Option<::instant_xml::Id<'_>>) -> bool {
                 match field {
@@ -96,20 +96,18 @@ fn deserialize_scalar_enum(
                 field: &'static str,
                 deserializer: &mut ::instant_xml::Deserializer<'cx, 'xml>,
             ) -> ::std::result::Result<(), ::instant_xml::Error> {
-                use ::instant_xml::Error;
-
                 if into.is_some() {
-                    return Err(Error::DuplicateValue(field));
+                    return Err(::instant_xml::Error::DuplicateValue(field));
                 }
 
                 let cow_str = match deserializer.take_str()? {
                     Some(val) => val,
-                    None => return Err(Error::MissingValue(#type_str)),
+                    None => return Err(::instant_xml::Error::MissingValue(#type_str)),
                 };
 
                 let value = match cow_str.as_ref() {
                     #variants
-                    _ => return Err(Error::UnexpectedValue(
+                    _ => return Err(::instant_xml::Error::UnexpectedValue(
                         format!("enum variant not found for '{}' in field {}", cow_str, field),
                     )),
                 };
@@ -181,7 +179,7 @@ fn deserialize_forward_enum(
         if !matches.is_empty() {
             matches.extend(quote!(||));
         }
-        matches.extend(quote!(<#no_lifetime_type as FromXml>::matches(id, field)));
+        matches.extend(quote!(<#no_lifetime_type as ::instant_xml::FromXml>::matches(id, field)));
 
         if !variants.is_empty() {
             variants.extend(quote!(else));
@@ -189,9 +187,9 @@ fn deserialize_forward_enum(
 
         let v_ident = &variant.ident;
         variants.extend(
-            quote!(if <#no_lifetime_type as FromXml>::matches(id, None) {
-                let mut value = <#no_lifetime_type as FromXml>::Accumulator::default();
-                <#no_lifetime_type as FromXml>::deserialize(&mut value, #field_str, deserializer)?;
+            quote!(if <#no_lifetime_type as ::instant_xml::FromXml>::matches(id, None) {
+                let mut value = <#no_lifetime_type as ::instant_xml::FromXml>::Accumulator::default();
+                <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut value, #field_str, deserializer)?;
                 *into = ::instant_xml::Accumulate::try_done(value, #field_str).map(#ident::#v_ident).ok();
             }),
         );
@@ -201,10 +199,9 @@ fn deserialize_forward_enum(
     let (xml_impl_generics, _, _) = generics.split_for_impl();
     let (_, ty_generics, where_clause) = input.generics.split_for_impl();
     quote!(
-        impl #xml_impl_generics FromXml<'xml> for #ident #ty_generics #where_clause {
+        impl #xml_impl_generics ::instant_xml::FromXml<'xml> for #ident #ty_generics #where_clause {
             #[inline]
             fn matches(id: ::instant_xml::Id<'_>, field: Option<::instant_xml::Id<'_>>) -> bool {
-                use ::instant_xml::FromXml;
                 #matches
             }
 
@@ -213,16 +210,13 @@ fn deserialize_forward_enum(
                 field: &'static str,
                 deserializer: &mut ::instant_xml::Deserializer<'cx, 'xml>,
             ) -> ::std::result::Result<(), ::instant_xml::Error> {
-                use ::instant_xml::de::Node;
-                use ::instant_xml::{Accumulate, Error, FromXml};
-
                 let id = deserializer.parent();
                 #variants else {
-                    return Err(Error::UnexpectedTag(format!("{:?}", id)));
+                    return Err(::instant_xml::Error::UnexpectedTag(format!("{:?}", id)));
                 };
 
                 if let Some(_) = deserializer.next() {
-                    return Err(Error::UnexpectedState("unexpected node after wrapped enum variant"));
+                    return Err(::instant_xml::Error::UnexpectedState("unexpected node after wrapped enum variant"));
                 }
 
                 Ok(())
@@ -291,7 +285,7 @@ fn deserialize_struct(
     }
 
     if direct.is_empty() {
-        direct.extend(quote!(Node::Text(_) => {
+        direct.extend(quote!(::instant_xml::de::Node::Text(_) => {
             // no direct field, ignore
         }));
     }
@@ -324,7 +318,7 @@ fn deserialize_struct(
     let (_, ty_generics, where_clause) = input.generics.split_for_impl();
 
     quote!(
-        impl #xml_impl_generics FromXml<'xml> for #ident #ty_generics #where_clause {
+        impl #xml_impl_generics ::instant_xml::FromXml<'xml> for #ident #ty_generics #where_clause {
             #[inline]
             fn matches(id: ::instant_xml::Id<'_>, field: Option<::instant_xml::Id<'_>>) -> bool {
                 id == ::instant_xml::Id { ns: #default_namespace, name: #name }
@@ -335,8 +329,7 @@ fn deserialize_struct(
                 field: &'static str,
                 deserializer: &mut ::instant_xml::Deserializer<'cx, 'xml>,
             ) -> ::std::result::Result<(), ::instant_xml::Error> {
-                use ::instant_xml::de::Node;
-                use ::instant_xml::{Accumulate, Error, FromXml, Id, Kind};
+                use ::instant_xml::Accumulate as _;
 
                 enum __Elements {
                     #elements_enum
@@ -356,7 +349,7 @@ fn deserialize_struct(
                     };
 
                     match node {
-                        Node::Attribute(attr) => {
+                        ::instant_xml::de::Node::Attribute(attr) => {
                             let id = deserializer.attribute_id(&attr)?;
                             let field = #attributes_branches;
 
@@ -365,7 +358,7 @@ fn deserialize_struct(
                                 __Attributes::__Ignore => {}
                             }
                         }
-                        Node::Open(data) => {
+                        ::instant_xml::de::Node::Open(data) => {
                             let id = deserializer.element_id(&data)?;
                             let element = #elements_branches;
 
@@ -378,7 +371,7 @@ fn deserialize_struct(
                             }
                         }
                         #direct
-                        node => return Err(Error::UnexpectedNode(format!("{:?} in {}", node, #ident_str))),
+                        node => return Err(::instant_xml::Error::UnexpectedNode(format!("{:?} in {}", node, #ident_str))),
                     }
                 }
 
@@ -466,13 +459,13 @@ fn deserialize_inline_struct(
 
         let field_ty = data.no_lifetime_type;
         matches.extend(quote!(
-            <#field_ty as FromXml<'xml>>::matches(id, None)
+            <#field_ty as ::instant_xml::FromXml<'xml>>::matches(id, None)
         ));
 
         let field_name = &field.ident;
         let field_ty_with_lifetime = &field.ty;
         acc_field_defs
-            .extend(quote!(#field_name: <#field_ty_with_lifetime as FromXml<'xml>>::Accumulator,));
+            .extend(quote!(#field_name: <#field_ty_with_lifetime as ::instant_xml::FromXml<'xml>>::Accumulator,));
         let field_str = format!("{}::{}", input.ident, data.field_name);
         acc_field_inits.extend(quote!(#field_name: self.#field_name.try_done(#field_str)?,));
         acc_field_defaults.extend(quote!(#field_name: Default::default(),));
@@ -482,18 +475,18 @@ fn deserialize_inline_struct(
         }
         if let Some(with) = data.deserialize_with {
             deserialize.extend(
-                quote!(if <#field_ty as FromXml<'xml>>::matches(current, None) {
+                quote!(if <#field_ty as ::instant_xml::FromXml<'xml>>::matches(current, None) {
                     #with(&mut into.#field_name, #field_str, deserializer)?;
                 }),
             );
         } else {
-            deserialize.extend(quote!(if <#field_ty as FromXml<'xml>>::matches(current, None) {
-                match <#field_ty as FromXml>::KIND {
-                    Kind::Element => {
-                        <#field_ty as FromXml>::deserialize(&mut into.#field_name, #field_str, deserializer)?;
+            deserialize.extend(quote!(if <#field_ty as ::instant_xml::FromXml<'xml>>::matches(current, None) {
+                match <#field_ty as ::instant_xml::FromXml>::KIND {
+                    ::instant_xml::Kind::Element => {
+                        <#field_ty as ::instant_xml::FromXml>::deserialize(&mut into.#field_name, #field_str, deserializer)?;
                     }
-                    Kind::Scalar => {
-                        <#field_ty as FromXml>::deserialize(&mut into.#field_name, #field_str, deserializer)?;
+                    ::instant_xml::Kind::Scalar => {
+                        <#field_ty as ::instant_xml::FromXml>::deserialize(&mut into.#field_name, #field_str, deserializer)?;
                         deserializer.ignore()?;
                     }
                 }
@@ -511,7 +504,7 @@ fn deserialize_inline_struct(
     let visibility = &input.vis;
 
     quote!(
-        impl #xml_impl_generics FromXml<'xml> for #ident #ty_generics #where_clause {
+        impl #xml_impl_generics ::instant_xml::FromXml<'xml> for #ident #ty_generics #where_clause {
             #[inline]
             fn matches(id: ::instant_xml::Id<'_>, _: Option<::instant_xml::Id<'_>>) -> bool {
                 #matches
@@ -522,8 +515,6 @@ fn deserialize_inline_struct(
                 _: &'static str,
                 deserializer: &mut ::instant_xml::Deserializer<'cx, 'xml>,
             ) -> ::std::result::Result<(), ::instant_xml::Error> {
-                use ::instant_xml::Kind;
-
                 let current = deserializer.parent();
                 #deserialize
 
@@ -607,7 +598,7 @@ fn named_field<'a>(
             tokens.branches.extend(quote!(else));
         }
         tokens.branches.extend(quote!(
-            if <#no_lifetime_type as FromXml>::matches(id, Some(Id { ns: #ns, name: #field_tag }))
+            if <#no_lifetime_type as ::instant_xml::FromXml>::matches(id, Some(::instant_xml::Id { ns: #ns, name: #field_tag }))
         ));
 
         tokens.branches.extend(match field_meta.attribute {
@@ -618,7 +609,7 @@ fn named_field<'a>(
 
     let val_name = Ident::new(&format!("__value{index}"), Span::call_site());
     declare_values.extend(quote!(
-        let mut #val_name = <#no_lifetime_type as FromXml>::Accumulator::default();
+        let mut #val_name = <#no_lifetime_type as ::instant_xml::FromXml>::Accumulator::default();
     ));
 
     if field_meta.direct {
@@ -661,22 +652,22 @@ fn named_field<'a>(
             ));
         } else if field_meta.direct {
             direct.extend(quote!(
-                Node::Text(text) => {
+                ::instant_xml::de::Node::Text(text) => {
                     seen_direct = true;
-                    let mut nested = deserializer.for_node(Node::Text(text));
-                    <#no_lifetime_type as FromXml>::deserialize(&mut #val_name, #field_str, &mut nested)?;
+                    let mut nested = deserializer.for_node(::instant_xml::de::Node::Text(text));
+                    <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut #val_name, #field_str, &mut nested)?;
                 }
             ));
         } else {
             tokens.r#match.extend(quote!(
-                __Elements::#enum_name => match <#no_lifetime_type as FromXml>::KIND {
-                    Kind::Element => {
+                __Elements::#enum_name => match <#no_lifetime_type as ::instant_xml::FromXml>::KIND {
+                    ::instant_xml::Kind::Element => {
                         let mut nested = deserializer.nested(data);
-                        <#no_lifetime_type as FromXml>::deserialize(&mut #val_name, #field_str, &mut nested)?;
+                        <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut #val_name, #field_str, &mut nested)?;
                     }
-                    Kind::Scalar => {
+                    ::instant_xml::Kind::Scalar => {
                         let mut nested = deserializer.nested(data);
-                        <#no_lifetime_type as FromXml>::deserialize(&mut #val_name, #field_str, &mut nested)?;
+                        <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut #val_name, #field_str, &mut nested)?;
                         nested.ignore()?;
                     }
                 },
@@ -693,15 +684,15 @@ fn named_field<'a>(
         if let Some(with) = &deserialize_with {
             tokens.r#match.extend(quote!(
                 __Attributes::#enum_name => {
-                    let mut nested = deserializer.for_node(Node::AttributeValue(attr.value));
+                    let mut nested = deserializer.for_node(::instant_xml::de::Node::AttributeValue(attr.value));
                     #with(&mut #val_name, #field_str, &mut nested)?;
                 },
             ));
         } else {
             tokens.r#match.extend(quote!(
                 __Attributes::#enum_name => {
-                    let mut nested = deserializer.for_node(Node::AttributeValue(attr.value));
-                    let new = <#no_lifetime_type as FromXml>::deserialize(&mut #val_name, #field_str, &mut nested)?;
+                    let mut nested = deserializer.for_node(::instant_xml::de::Node::AttributeValue(attr.value));
+                    let new = <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut #val_name, #field_str, &mut nested)?;
                 },
             ));
         }
@@ -715,10 +706,10 @@ fn named_field<'a>(
         return_val.extend(quote!(
             #field_name: match #val_name.try_done(#field_str) {
                 Ok(value) => value,
-                Err(Error::MissingValue(_)) => {
-                    let mut acc = <#no_lifetime_type as FromXml>::Accumulator::default();
-                    let mut nested = deserializer.for_node(Node::Text("".into()));
-                    <#no_lifetime_type as FromXml>::deserialize(&mut acc, #field_str, &mut nested)?;
+                Err(::instant_xml::Error::MissingValue(_)) => {
+                    let mut acc = <#no_lifetime_type as ::instant_xml::FromXml>::Accumulator::default();
+                    let mut nested = deserializer.for_node(::instant_xml::de::Node::Text("".into()));
+                    <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut acc, #field_str, &mut nested)?;
                     acc.try_done(#field_str)?
                 }
                 Err(e) => return Err(e),
@@ -783,7 +774,7 @@ fn deserialize_tuple_struct(
     let (_, ty_generics, where_clause) = input.generics.split_for_impl();
 
     quote!(
-        impl #xml_impl_generics FromXml<'xml> for #ident #ty_generics #where_clause {
+        impl #xml_impl_generics ::instant_xml::FromXml<'xml> for #ident #ty_generics #where_clause {
             #[inline]
             fn matches(id: ::instant_xml::Id<'_>, field: Option<::instant_xml::Id<'_>>) -> bool {
                 id == ::instant_xml::Id { ns: #default_namespace, name: #name }
@@ -794,8 +785,7 @@ fn deserialize_tuple_struct(
                 field: &'static str,
                 deserializer: &mut ::instant_xml::Deserializer<'cx, 'xml>,
             ) -> ::std::result::Result<(), ::instant_xml::Error> {
-                use ::instant_xml::de::Node;
-                use ::instant_xml::{Accumulate, Error, FromXml, Id, Kind};
+                use ::instant_xml::Accumulate as _;
 
                 #declare_values
                 deserializer.ignore()?;
@@ -825,22 +815,22 @@ fn unnamed_field(
     let name = Ident::new(&format!("v{index}"), Span::call_site());
     let field_str = format!("{type_name}::{index}");
     declare_values.extend(quote!(
-        let #name = match <#no_lifetime_type as FromXml>::KIND {
-            Kind::Element => match deserializer.next() {
-                Some(Ok(Node::Open(data))) => {
+        let #name = match <#no_lifetime_type as ::instant_xml::FromXml>::KIND {
+            ::instant_xml::Kind::Element => match deserializer.next() {
+                Some(Ok(::instant_xml::de::Node::Open(data))) => {
                     let mut nested = deserializer.nested(data);
-                    let mut value = <#no_lifetime_type as FromXml>::Accumulator::default();
-                    <#no_lifetime_type as FromXml>::deserialize(&mut value, #field_str, &mut nested)?;
+                    let mut value = <#no_lifetime_type as ::instant_xml::FromXml>::Accumulator::default();
+                    <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut value, #field_str, &mut nested)?;
                     nested.ignore()?;
                     value
                 }
-                Some(Ok(node)) => return Err(Error::UnexpectedNode(format!("{:?}", node))),
+                Some(Ok(node)) => return Err(::instant_xml::Error::UnexpectedNode(format!("{:?}", node))),
                 Some(Err(e)) => return Err(e),
-                None => return Err(Error::MissingValue(#field_str)),
+                None => return Err(::instant_xml::Error::MissingValue(#field_str)),
             }
-            Kind::Scalar => {
-                let mut value = <#no_lifetime_type as FromXml>::Accumulator::default();
-                <#no_lifetime_type as FromXml>::deserialize(&mut value, #field_str, deserializer)?;
+            ::instant_xml::Kind::Scalar => {
+                let mut value = <#no_lifetime_type as ::instant_xml::FromXml>::Accumulator::default();
+                <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut value, #field_str, deserializer)?;
                 value
             }
         };
@@ -861,7 +851,7 @@ fn deserialize_unit_struct(input: &syn::DeriveInput, meta: &ContainerMeta<'_>) -
     let (_, ty_generics, where_clause) = input.generics.split_for_impl();
 
     quote!(
-        impl #xml_impl_generics FromXml<'xml> for #ident #ty_generics #where_clause {
+        impl #xml_impl_generics ::instant_xml::FromXml<'xml> for #ident #ty_generics #where_clause {
             #[inline]
             fn matches(id: ::instant_xml::Id<'_>, field: Option<::instant_xml::Id<'_>>) -> bool {
                 id == ::instant_xml::Id { ns: #default_namespace, name: #name }

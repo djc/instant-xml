@@ -155,6 +155,7 @@ impl<'cx, 'xml> Deserializer<'cx, 'xml> {
 impl<'xml> Iterator for Deserializer<'_, 'xml> {
     type Item = Result<Node<'xml>, Error>;
 
+    #[inline]
     fn next(&mut self) -> Option<Self::Item> {
         if self.done {
             return None;
@@ -199,6 +200,7 @@ impl<'xml> Context<'xml> {
         }
     }
 
+    #[inline]
     fn element_id(&self, element: &Element<'xml>) -> Result<Id<'xml>, Error> {
         Ok(Id {
             ns: match (element.default_ns, element.prefix) {
@@ -213,6 +215,7 @@ impl<'xml> Context<'xml> {
         })
     }
 
+    #[inline]
     fn attribute_id(&self, attr: &Attribute<'xml>) -> Result<Id<'xml>, Error> {
         Ok(Id {
             ns: match attr.prefix {

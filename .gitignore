@@ -3,3 +3,8 @@
 /instant-xml-macros/target
 Cargo.lock
 **/.DS_Store
+/fuzz/target
+/fuzz/artifacts
+/fuzz/coverage
+/fuzz/corpus/*/*
+!/fuzz/corpus/*/seed-*

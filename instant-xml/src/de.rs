@@ -808,8 +808,10 @@ fn decode(input: &str) -> Result<Cow<'_, str>, Error> {
                     [b'q', b'u', b'o', b't'] => '"',
                     [b'#', b'x' | b'X', hex @ ..] => {
                         // Hexadecimal character reference e.g. "&#x007c;" -> '|'
+                        // Unlike XML, `from_str_radix()` accepts a leading `+`
                         str::from_utf8(hex)
                             .ok()
+                            .filter(|hex_str| !hex_str.starts_with('+'))
                             .and_then(|hex_str| u32::from_str_radix(hex_str, 16).ok())
                             .and_then(char::from_u32)
                             .filter(valid_xml_character)
@@ -823,6 +825,7 @@ fn decode(input: &str) -> Result<Cow<'_, str>, Error> {
                         // Decimal character reference e.g. "&#1234;" -> 'Ӓ'
                         str::from_utf8(decimal)
                             .ok()
+                            .filter(|decimal_str| !decimal_str.starts_with('+'))
                             .and_then(|decimal_str| u32::from_str(decimal_str).ok())
                             .and_then(char::from_u32)
                             .filter(valid_xml_character)
@@ -1150,6 +1153,9 @@ mod tests {
         decode_err("&");
         decode_err("&#");
         decode_err("&#;");
+        decode_err("&#+65;");
+        decode_err("&#x+41;");
+        decode_err("&#-65;");
         decode_err("foo&");
         decode_err("&bar");
         decode_err("&foo;");

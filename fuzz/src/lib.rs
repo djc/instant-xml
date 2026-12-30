@@ -1,8 +1,9 @@
 use std::{borrow::Cow, net::IpAddr};
 
 use instant_xml::{FromXml, ToXml};
+use libfuzzer_sys::arbitrary::{self, Arbitrary};
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(rename_all = "kebab-case", ns(NS, x = EXT, o = OTHER))]
 pub struct Doc<'a> {
     #[xml(attribute)]
@@ -42,25 +43,25 @@ pub struct Doc<'a> {
     entries: Vec<Entry<'a>>,
 }
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(NS))]
 struct Pair(String, Marker);
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(NS))]
 struct Marker;
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(NS))]
 struct Number(i16);
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(rename = "leaf", ns(NS))]
 struct Leaf {
     v: f32,
 }
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(transparent)]
 struct Inline<'a> {
     first: First,
@@ -68,13 +69,13 @@ struct Inline<'a> {
     second: Second<'a>,
 }
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(NS))]
 struct First {
     i: u8,
 }
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(NS))]
 struct Second<'a> {
     #[xml(borrow)]
@@ -82,7 +83,7 @@ struct Second<'a> {
 }
 
 /// A child with a different default namespace than its parent
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(OTHER, x = EXT))]
 struct Foreign {
     #[xml(attribute)]
@@ -97,7 +98,7 @@ struct Foreign {
     nested: Option<Box<Self>>,
 }
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(EXT), force_prefix)]
 struct Forced {
     #[xml(attribute)]
@@ -106,7 +107,7 @@ struct Forced {
     again: Option<Box<Self>>,
 }
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(forward)]
 enum Entry<'a> {
     #[xml(borrow)]
@@ -116,7 +117,7 @@ enum Entry<'a> {
     Text(Text),
 }
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(NS))]
 struct Item<'a> {
     #[xml(attribute, borrow)]
@@ -125,7 +126,7 @@ struct Item<'a> {
     value: Option<i64>,
 }
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(NS))]
 struct Group<'a> {
     style: Style,
@@ -133,7 +134,7 @@ struct Group<'a> {
     entries: Vec<Entry<'a>>,
 }
 
-#[derive(Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Debug, FromXml, ToXml)]
 #[xml(ns(NS, o = OTHER))]
 struct Text {
     #[xml(attribute, ns(OTHER))]
@@ -142,14 +143,14 @@ struct Text {
     content: String,
 }
 
-#[derive(Clone, Copy, Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Clone, Copy, Debug, FromXml, ToXml)]
 #[xml(scalar, rename_all = "lowercase")]
 enum Style {
     Plain,
     Fancy,
 }
 
-#[derive(Clone, Copy, Debug, FromXml, ToXml)]
+#[derive(Arbitrary, Clone, Copy, Debug, FromXml, ToXml)]
 #[xml(scalar)]
 enum Level {
     Low = 1,

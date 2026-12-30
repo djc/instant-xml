@@ -784,29 +784,6 @@ fn take_borrowed_str<'xml>(
     Ok(value)
 }
 
-/// Deserialize a borrowed `Cow<[u8]>` value
-///
-/// Helper function for deserializing `Cow<[u8]>` with zero-copy borrowing from the input.
-pub fn borrow_cow_slice_u8<'xml>(
-    into: &mut Option<Cow<'xml, [u8]>>,
-    field: &'static str,
-    deserializer: &mut Deserializer<'_, 'xml>,
-) -> Result<(), Error> {
-    if into.is_some() {
-        return Err(Error::DuplicateValue(field));
-    }
-
-    if let Some(value) = deserializer.take_str()? {
-        *into = Some(match value {
-            Cow::Borrowed(v) => Cow::Borrowed(v.as_bytes()),
-            Cow::Owned(v) => Cow::Owned(v.into_bytes()),
-        });
-    }
-
-    deserializer.ignore()?;
-    Ok(())
-}
-
 fn decode(input: &str) -> Result<Cow<'_, str>, Error> {
     if !input.as_bytes().contains(&b'&') {
         return Ok(Cow::Borrowed(input));

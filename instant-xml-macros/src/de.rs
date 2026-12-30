@@ -587,9 +587,6 @@ fn named_field<'a>(
         if is_cow(&field.ty, is_str) {
             field_meta.deserialize_with =
                 Some(Literal::string("::instant_xml::de::borrow_cow_str"));
-        } else if is_cow(&field.ty, is_slice_u8) {
-            field_meta.deserialize_with =
-                Some(Literal::string("::instant_xml::de::borrow_cow_slice_u8"));
         } else if wrapped(&field.ty, "Option").is_some_and(|ty| is_cow(ty, is_str)) {
             field_meta.deserialize_with =
                 Some(Literal::string("::instant_xml::de::borrow_option_cow_str"));
@@ -936,13 +933,6 @@ fn wrapped<'t>(ty: &'t syn::Type, wrapper: &str) -> Option<&'t syn::Type> {
 
 fn is_str(ty: &syn::Type) -> bool {
     is_primitive_type(ty, "str")
-}
-
-fn is_slice_u8(ty: &syn::Type) -> bool {
-    match ungroup(ty) {
-        syn::Type::Slice(ty) => is_primitive_type(&ty.elem, "u8"),
-        _ => false,
-    }
 }
 
 fn is_primitive_type(ty: &syn::Type, primitive: &str) -> bool {

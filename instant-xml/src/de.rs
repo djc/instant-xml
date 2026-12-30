@@ -1,7 +1,8 @@
 //! XML deserialization support code
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
+use std::mem;
 use std::ops::{Deref, DerefMut};
 use std::str::{self, FromStr};
 
@@ -184,7 +185,11 @@ impl<'xml> Iterator for Deserializer<'_, 'xml> {
 struct Context<'xml> {
     parser: Tokenizer<'xml>,
     stack: Vec<Level<'xml>>,
-    records: VecDeque<Node<'xml>>,
+    /// Attributes of the element that was last opened, yielded starting from `next`
+    attributes: Vec<Attribute<'xml>>,
+    next: usize,
+    /// Whether the element that was last opened is empty, and so must still be closed
+    empty: bool,
     limits: Limits,
 }
 
@@ -193,7 +198,9 @@ impl<'xml> Context<'xml> {
         Self {
             parser: Tokenizer::from(input),
             stack: Vec::new(),
-            records: VecDeque::new(),
+            attributes: Vec::new(),
+            next: 0,
+            empty: false,
             limits: Limits::default(),
         }
     }
@@ -253,11 +260,22 @@ impl<'xml> Iterator for Context<'xml> {
     type Item = Result<Node<'xml>, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if let Some(record) = self.records.pop_front() {
-            if let Node::Close { .. } = &record {
-                self.stack.pop();
-            }
-            return Some(Ok(record));
+        if let Some(attr) = self.attributes.get_mut(self.next) {
+            self.next += 1;
+            return Some(Ok(Node::Attribute(Attribute {
+                prefix: attr.prefix,
+                local: attr.local,
+                value: mem::take(&mut attr.value),
+            })));
+        }
+
+        if self.empty {
+            self.empty = false;
+            let level = self.stack.pop()?;
+            return Some(Ok(Node::Close {
+                prefix: level.prefix,
+                local: level.local,
+            }));
         }
 
         loop {
@@ -269,6 +287,8 @@ impl<'xml> Iterator for Context<'xml> {
                         )));
                     }
 
+                    self.attributes.clear();
+                    self.next = 0;
                     let prefix = prefix.as_str();
                     self.stack.push(Level {
                         local: local.as_str(),
@@ -323,11 +343,7 @@ impl<'xml> Iterator for Context<'xml> {
                             )));
                         };
 
-                        self.records.push_back(Node::Close {
-                            prefix: level.prefix,
-                            local: level.local,
-                        });
-
+                        self.empty = true;
                         let element = Element {
                             local: level.local,
                             prefix: level.prefix,
@@ -371,7 +387,7 @@ impl<'xml> Iterator for Context<'xml> {
                             }
                         }
                     } else {
-                        if self.records.len() >= self.limits.max_attributes {
+                        if self.attributes.len() >= self.limits.max_attributes {
                             return Some(Err(Error::Other(
                                 "maximum number of attributes exceeded".to_owned(),
                             )));
@@ -382,14 +398,14 @@ impl<'xml> Iterator for Context<'xml> {
                             Err(e) => return Some(Err(e)),
                         };
 
-                        self.records.push_back(Node::Attribute(Attribute {
+                        self.attributes.push(Attribute {
                             prefix: match prefix.is_empty() {
                                 true => None,
                                 false => Some(prefix.as_str()),
                             },
                             local: local.as_str(),
                             value,
-                        }));
+                        });
                     }
                 }
                 Ok(Token::Text { text }) => {

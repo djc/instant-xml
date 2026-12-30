@@ -417,6 +417,22 @@ mod tests {
     }
 
     #[test]
+    fn scalar_rename_not_permitted() {
+        dbg!(
+            super::ser::to_xml(&parse_quote! {
+                #[xml(scalar, rename = "test")]
+                pub enum TestEnum {
+                    Foo,
+                    Bar,
+                }
+            })
+            .to_string()
+        )
+        .find("compile_error ! { \"scalar enums cannot be renamed\" }")
+        .unwrap();
+    }
+
+    #[test]
     fn forward_namespace_not_permitted() {
         dbg!(
             super::ser::to_xml(&parse_quote! {
@@ -429,6 +445,22 @@ mod tests {
             .to_string()
         )
         .find("compile_error ! { \"wrapped enums cannot have namespace declarations\" }")
+        .unwrap();
+    }
+
+    #[test]
+    fn forward_rename_not_permitted() {
+        dbg!(
+            super::ser::to_xml(&parse_quote! {
+                #[xml(forward, rename = "test")]
+                pub enum TestEnum {
+                    Foo(Foo),
+                    Bar(Bar),
+                }
+            })
+            .to_string()
+        )
+        .find("compile_error ! { \"wrapped enums cannot be renamed\" }")
         .unwrap();
     }
 

@@ -48,6 +48,8 @@ fn serialize_scalar_enum(
             "scalar enums cannot have namespace declarations",
         )
         .to_compile_error();
+    } else if let Some(rename) = &meta.rename {
+        return syn::Error::new(rename.span(), "scalar enums cannot be renamed").to_compile_error();
     }
 
     let ident = &input.ident;
@@ -109,6 +111,9 @@ fn serialize_forward_enum(
             "wrapped enums cannot have namespace declarations",
         )
         .to_compile_error();
+    } else if let Some(rename) = &meta.rename {
+        return syn::Error::new(rename.span(), "wrapped enums cannot be renamed")
+            .to_compile_error();
     }
 
     let ident = &input.ident;

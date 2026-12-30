@@ -65,7 +65,7 @@ struct UpnpItem {
 }
 
 #[derive(Debug, Clone, PartialEq, FromXml, ToXml)]
-#[xml(rename = "class", scalar)]
+#[xml(scalar)]
 enum ObjectClass {
     #[xml(rename = "object.item.audioItem.musicTrack")]
     MusicTrack,

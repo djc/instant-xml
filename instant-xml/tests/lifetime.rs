@@ -55,3 +55,11 @@ fn borrow_nested() {
         ]
     ));
 }
+
+#[test]
+fn borrow_empty_element() {
+    // Same result as a `Cow<str>` field that does not borrow
+    for xml in ["<Item><name/></Item>", "<Item><name></name></Item>"] {
+        assert_eq!(from_str(xml), Ok(Item { name: "".into() }));
+    }
+}

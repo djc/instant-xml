@@ -802,114 +802,69 @@ fn take_borrowed_str<'xml>(
 }
 
 fn decode(input: &str) -> Result<Cow<'_, str>, Error> {
-    if !input.as_bytes().contains(&b'&') {
+    let Some(mut start) = input.find('&') else {
         return Ok(Cow::Borrowed(input));
-    }
+    };
 
-    let mut result = String::new();
-    let (mut state, mut last_end) = (DecodeState::Normal, 0);
-    for (i, &b) in input.as_bytes().iter().enumerate() {
-        // use a state machine to find entities
-        state = match (state, b) {
-            (DecodeState::Normal, b'&') => DecodeState::Entity([0; MAX_ENTITY_LEN], 0),
-            (DecodeState::Normal, _) => DecodeState::Normal,
-            (DecodeState::Entity(chars, len), b';') => {
-                let decoded = match &chars[..len] {
-                    [b'a', b'm', b'p'] => '&',
-                    [b'a', b'p', b'o', b's'] => '\'',
-                    [b'g', b't'] => '>',
-                    [b'l', b't'] => '<',
-                    [b'q', b'u', b'o', b't'] => '"',
-                    [b'#', b'x', hex @ ..] => {
-                        // Hexadecimal character reference e.g. "&#x007c;" -> '|'
-                        // Unlike XML, `from_str_radix()` accepts a leading `+`
-                        str::from_utf8(hex)
-                            .ok()
-                            .filter(|hex_str| !hex_str.starts_with('+'))
-                            .and_then(|hex_str| u32::from_str_radix(hex_str, 16).ok())
-                            .and_then(char::from_u32)
-                            .filter(valid_xml_character)
-                            .ok_or_else(|| {
-                                Error::InvalidEntity(
-                                    String::from_utf8_lossy(&chars[..len]).into_owned(),
-                                )
-                            })?
-                    }
-                    [b'#', decimal @ ..] => {
-                        // Decimal character reference e.g. "&#1234;" -> 'Ӓ'
-                        str::from_utf8(decimal)
-                            .ok()
-                            .filter(|decimal_str| !decimal_str.starts_with('+'))
-                            .and_then(|decimal_str| u32::from_str(decimal_str).ok())
-                            .and_then(char::from_u32)
-                            .filter(valid_xml_character)
-                            .ok_or_else(|| {
-                                Error::InvalidEntity(
-                                    String::from_utf8_lossy(&chars[..len]).into_owned(),
-                                )
-                            })?
-                    }
-                    _ => {
-                        return Err(Error::InvalidEntity(
-                            String::from_utf8_lossy(&chars[..len]).into_owned(),
-                        ));
-                    }
-                };
+    let mut result = String::with_capacity(input.len());
+    let mut rest = input;
+    loop {
+        result.push_str(&rest[..start]);
+        rest = &rest[start + 1..];
 
-                let start = i - (len + 1); // current position - (length of entity characters + 1 for '&')
-                if result.capacity() == 0 {
-                    result.reserve(input.len());
-                }
-
-                if last_end < start {
-                    // Unwrap should be safe: `last_end` and `start` must be at character boundaries.
-                    result.push_str(input.get(last_end..start).unwrap());
-                }
-
-                last_end = i + 1;
-                result.push(decoded);
-                DecodeState::Normal
-            }
-            (DecodeState::Entity(mut chars, len), b) => {
-                if len >= MAX_ENTITY_LEN {
-                    let mut bytes = Vec::with_capacity(MAX_ENTITY_LEN + 1);
-                    bytes.extend(&chars[..len]);
-                    bytes.push(b);
-                    return Err(Error::InvalidEntity(
-                        String::from_utf8_lossy(&bytes).into_owned(),
-                    ));
-                }
-
-                chars[len] = b;
-                DecodeState::Entity(chars, len + 1)
-            }
+        // The entity ends at the first `;`, which must be within reach
+        let bytes = rest.as_bytes();
+        let window = &bytes[..bytes.len().min(MAX_ENTITY_LEN + 1)];
+        let Some(len) = window.iter().position(|&b| b == b';') else {
+            return Err(Error::InvalidEntity(
+                String::from_utf8_lossy(window).into_owned(),
+            ));
         };
-    }
 
-    // Unterminated entity (& without ;) at end of input
-    if let DecodeState::Entity(chars, len) = state {
-        return Err(Error::InvalidEntity(
-            String::from_utf8_lossy(&chars[..len]).into_owned(),
-        ));
-    }
+        let entity = &bytes[..len];
+        let decoded = match entity {
+            b"amp" => Some('&'),
+            b"apos" => Some('\''),
+            b"gt" => Some('>'),
+            b"lt" => Some('<'),
+            b"quot" => Some('"'),
+            // Hexadecimal character reference e.g. "&#x007c;" -> '|'
+            // Unlike XML, `from_str_radix()` accepts a leading `+`
+            [b'#', b'x', hex @ ..] => str::from_utf8(hex)
+                .ok()
+                .filter(|hex_str| !hex_str.starts_with('+'))
+                .and_then(|hex_str| u32::from_str_radix(hex_str, 16).ok())
+                .and_then(char::from_u32)
+                .filter(valid_xml_character),
+            // Decimal character reference e.g. "&#1234;" -> 'Ӓ'
+            [b'#', decimal @ ..] => str::from_utf8(decimal)
+                .ok()
+                .filter(|decimal_str| !decimal_str.starts_with('+'))
+                .and_then(|decimal_str| u32::from_str(decimal_str).ok())
+                .and_then(char::from_u32)
+                .filter(valid_xml_character),
+            _ => None,
+        };
 
-    Ok(match result.is_empty() {
-        true => Cow::Borrowed(input),
-        false => {
-            // Unwrap should be safe: `last_end` and `input.len()` must be at character boundaries.
-            result.push_str(input.get(last_end..input.len()).unwrap());
-            Cow::Owned(result)
+        let Some(decoded) = decoded else {
+            return Err(Error::InvalidEntity(
+                String::from_utf8_lossy(entity).into_owned(),
+            ));
+        };
+
+        result.push(decoded);
+        rest = &rest[len + 1..];
+        match rest.find('&') {
+            Some(next) => start = next,
+            None => break,
         }
-    })
+    }
+
+    result.push_str(rest);
+    Ok(Cow::Owned(result))
 }
 
-#[derive(Debug)]
-enum DecodeState {
-    Normal,
-    Entity([u8; MAX_ENTITY_LEN], usize),
-}
-
-/// Buffer size for the characters of an entity between `&` and `;`.
+/// Maximum length of an entity between `&` and `;`
 ///
 /// Must fit the longest reference we accept: the widest numeric character references are
 /// `#x10FFFF` and `#1114111` (the maximum Unicode scalar value), both 8 bytes.
@@ -1147,6 +1102,8 @@ mod tests {
         decode_ok("&amp; foo", "& foo");
         decode_ok("foo &amp;", "foo &");
         decode_ok("cbdtéda&amp;sü", "cbdtéda&sü");
+        decode_ok("&lt;&gt;", "<>");
+        decode_ok("&amp;é&amp;", "&é&");
         // Decimal character references
         decode_ok("&#1234;", "Ӓ");
         decode_ok("foo &#9; bar", "foo \t bar");
@@ -1175,6 +1132,8 @@ mod tests {
         decode_err("&bar");
         decode_err("&foo;");
         decode_err("&foobar;");
+        decode_err("&am&amp;");
+        decode_err("&#x10FFFFF;");
         decode_err("cbdtéd&ampü");
     }
 

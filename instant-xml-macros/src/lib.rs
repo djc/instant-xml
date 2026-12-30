@@ -417,6 +417,22 @@ mod tests {
     }
 
     #[test]
+    fn forward_namespace_not_permitted() {
+        dbg!(
+            super::ser::to_xml(&parse_quote! {
+                #[xml(forward, ns("URI"))]
+                pub enum TestEnum {
+                    Foo(Foo),
+                    Bar(Bar),
+                }
+            })
+            .to_string()
+        )
+        .find("compile_error ! { \"wrapped enums cannot have namespace declarations\" }")
+        .unwrap();
+    }
+
+    #[test]
     fn scalar_discrimintant_must_be_literal() {
         assert_eq!(
             None,

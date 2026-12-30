@@ -129,6 +129,12 @@ fn deserialize_forward_enum(
 ) -> TokenStream {
     if data.variants.is_empty() {
         return syn::Error::new(input.span(), "empty enum is not supported").to_compile_error();
+    } else if meta.ns.uri.is_some() || !meta.ns.prefixes.is_empty() {
+        return syn::Error::new(
+            input.span(),
+            "wrapped enums cannot have namespace declarations",
+        )
+        .to_compile_error();
     }
 
     let ident = &input.ident;

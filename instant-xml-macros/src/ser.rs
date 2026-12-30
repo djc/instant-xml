@@ -103,6 +103,12 @@ fn serialize_forward_enum(
             "rename_all is not allowed on wrapped enum type",
         )
         .to_compile_error();
+    } else if meta.ns.uri.is_some() || !meta.ns.prefixes.is_empty() {
+        return syn::Error::new(
+            input.span(),
+            "wrapped enums cannot have namespace declarations",
+        )
+        .to_compile_error();
     }
 
     let ident = &input.ident;
@@ -129,19 +135,6 @@ fn serialize_forward_enum(
 
         let v_ident = &variant.ident;
         variants.extend(quote!(#ident::#v_ident(inner) => inner.serialize(None, serializer)?,));
-    }
-
-    let default_namespace = meta.default_namespace();
-    let cx_len = meta.ns.prefixes.len();
-    let mut context = quote!(
-        let mut new = ::instant_xml::ser::Context::<#cx_len>::default();
-        new.default_ns = #default_namespace;
-    );
-
-    for (i, (prefix, ns)) in meta.ns.prefixes.iter().enumerate() {
-        context.extend(quote!(
-            new.prefixes[#i] = ::instant_xml::ser::Prefix { ns: #ns, prefix: #prefix };
-        ));
     }
 
     let mut generics = input.generics.clone();

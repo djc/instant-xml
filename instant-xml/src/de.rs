@@ -806,7 +806,7 @@ fn decode(input: &str) -> Result<Cow<'_, str>, Error> {
                     [b'g', b't'] => '>',
                     [b'l', b't'] => '<',
                     [b'q', b'u', b'o', b't'] => '"',
-                    [b'#', b'x' | b'X', hex @ ..] => {
+                    [b'#', b'x', hex @ ..] => {
                         // Hexadecimal character reference e.g. "&#x007c;" -> '|'
                         // Unlike XML, `from_str_radix()` accepts a leading `+`
                         str::from_utf8(hex)
@@ -1155,6 +1155,7 @@ mod tests {
         decode_err("&#;");
         decode_err("&#+65;");
         decode_err("&#x+41;");
+        decode_err("&#X41;");
         decode_err("&#-65;");
         decode_err("foo&");
         decode_err("&bar");

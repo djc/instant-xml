@@ -4,7 +4,7 @@ use proc_macro2::TokenStream;
 use quote::{ToTokens, quote};
 use syn::spanned::Spanned;
 
-use super::{ContainerMeta, FieldMeta, Mode, VariantMeta, discard_lifetimes, meta_items};
+use super::{ContainerMeta, FieldMeta, MetaItem, Mode, VariantMeta, discard_lifetimes, meta_items};
 use crate::{Namespace, case::RenameRule};
 
 pub(crate) fn to_xml(input: &syn::DeriveInput) -> TokenStream {
@@ -130,12 +130,14 @@ fn serialize_forward_enum(
             }
         }
 
-        if !meta_items(&variant.attrs).is_empty() {
-            return syn::Error::new(
-                input.span(),
-                "attributes not allowed on wrapped enum variants",
-            )
-            .to_compile_error();
+        for (item, span) in meta_items(&variant.attrs) {
+            if !matches!(item, MetaItem::Borrow) {
+                return syn::Error::new(
+                    span,
+                    "only 'borrow' attribute is permitted on wrapped enum variants",
+                )
+                .to_compile_error();
+            }
         }
 
         let v_ident = &variant.ident;

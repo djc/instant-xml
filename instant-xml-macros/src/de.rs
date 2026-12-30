@@ -5,7 +5,7 @@ use quote::quote;
 use syn::spanned::Spanned;
 
 use super::{
-    ContainerMeta, FieldMeta, Mode, Namespace, VariantMeta, discard_lifetimes, meta_items,
+    ContainerMeta, FieldMeta, MetaItem, Mode, Namespace, VariantMeta, discard_lifetimes, meta_items,
 };
 
 pub(crate) fn from_xml(input: &syn::DeriveInput) -> TokenStream {
@@ -161,16 +161,22 @@ fn deserialize_forward_enum(
             }
         };
 
-        if !meta_items(&variant.attrs).is_empty() {
-            return syn::Error::new(
-                input.span(),
-                "attributes not allowed on wrapped enum variants",
-            )
-            .to_compile_error();
+        let mut borrow = false;
+        for (item, span) in meta_items(&variant.attrs) {
+            match item {
+                MetaItem::Borrow => borrow = true,
+                _ => {
+                    return syn::Error::new(
+                        span,
+                        "only 'borrow' attribute is permitted on wrapped enum variants",
+                    )
+                    .to_compile_error();
+                }
+            }
         }
 
         let mut no_lifetime_type = field.ty.clone();
-        discard_lifetimes(&mut no_lifetime_type, &mut borrowed, false, true);
+        discard_lifetimes(&mut no_lifetime_type, &mut borrowed, borrow, true);
 
         if !matches.is_empty() {
             matches.extend(quote!(||));

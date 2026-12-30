@@ -58,3 +58,31 @@ fn with_cow_accumulator() {
     assert_eq!(xml, to_string(&v).unwrap());
     assert_eq!(v, from_str(xml).unwrap());
 }
+
+#[derive(Debug, FromXml, PartialEq, ToXml)]
+#[xml(forward)]
+enum FooRef<'a> {
+    #[xml(borrow)]
+    Bar(BarRef<'a>),
+    Baz(Baz),
+}
+
+#[derive(Debug, FromXml, PartialEq, ToXml)]
+#[xml(rename = "Bar")]
+struct BarRef<'a> {
+    #[xml(borrow)]
+    bar: Cow<'a, str>,
+}
+
+#[test]
+fn borrowed_variant() {
+    let xml = String::from("<Bar><bar>test</bar></Bar>");
+    let de = from_str::<FooRef<'_>>(&xml).unwrap();
+    assert!(matches!(
+        de,
+        FooRef::Bar(BarRef {
+            bar: Cow::Borrowed("test")
+        })
+    ));
+    assert_eq!(xml, to_string(&de).unwrap());
+}

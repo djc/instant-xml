@@ -148,7 +148,8 @@
 //!
 //! - **`forward`** *(enums only)* - forwards to inner type's element name.
 //!
-//!   Each variant must contain exactly one unnamed field.
+//!   Each variant must contain exactly one unnamed field. Add `#[xml(borrow)]` to a variant
+//!   whose inner type borrows from the input.
 //!
 //!   ```
 //!   # use instant_xml::{ToXml, to_string};

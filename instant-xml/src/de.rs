@@ -61,6 +61,8 @@ impl<'cx, 'xml> Deserializer<'cx, 'xml> {
     }
 
     /// Deserialize a value of type `T` from the deserializer's XML input
+    ///
+    /// Errors if anything other than whitespace and comments follows the root element.
     pub fn deserialize<T: FromXml<'xml>>(&mut self) -> Result<T, Error> {
         let id = self.context.element_id(&self.parent)?;
         if !T::matches(id, None) {
@@ -75,7 +77,19 @@ impl<'cx, 'xml> Deserializer<'cx, 'xml> {
 
         let mut value = T::Accumulator::default();
         T::deserialize(&mut value, "<root element>", self)?;
-        value.try_done("<root element>")
+        self.ignore()?;
+
+        // After the root element, the tokenizer only yields errors
+        let trailing = match self.context.stack.is_empty() {
+            true => self.context.next(),
+            false => None,
+        };
+
+        match trailing {
+            Some(Err(error)) => Err(error),
+            Some(Ok(node)) => Err(Error::UnexpectedNode(format!("{node:?}"))),
+            None => value.try_done("<root element>"),
+        }
     }
 
     /// Skip all remaining nodes in the current element
@@ -1014,6 +1028,25 @@ impl<T> DerefMut for Mut<'_, T> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{AnyElement, from_str};
+
+    #[test]
+    fn trailing_content() {
+        for input in ["<a/>", "<a></a>\n", "<a/><!-- c -->\n"] {
+            assert!(from_str::<AnyElement<'_>>(input).is_ok(), "{input:?}");
+        }
+
+        for input in [
+            "<a/>x",
+            "<a/><b/>",
+            "<a></a></a>",
+            "<a/><",
+            "<a/><![CDATA[x]]>",
+            "<a/><?xml version='1.0'?>",
+        ] {
+            assert!(from_str::<AnyElement<'_>>(input).is_err(), "{input:?}");
+        }
+    }
 
     #[test]
     fn tokenize() {

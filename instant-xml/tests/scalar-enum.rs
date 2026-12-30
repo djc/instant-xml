@@ -23,25 +23,29 @@ fn scalar_enum() {
 }
 
 #[derive(Debug, Eq, FromXml, PartialEq, ToXml)]
-#[xml(scalar, ns("URI", x = "URI"))]
-enum Bar {
-    A,
-    B,
-}
-
-#[derive(Debug, Eq, FromXml, PartialEq, ToXml)]
-#[xml(ns("OTHER", x = "URI"))]
-struct NsContainer {
-    bar: Bar,
+#[xml(ns("URI", x = "OTHER"))]
+struct FieldNs {
+    #[xml(attribute, ns(OTHER))]
+    attr: Foo,
+    inherited: Foo,
+    #[xml(ns(OTHER))]
+    explicit: Foo,
 }
 
 #[test]
-fn scalar_enum_ns() {
-    let v = NsContainer { bar: Bar::A };
-    let xml = r#"<NsContainer xmlns="OTHER" xmlns:x="URI"><x:bar>A</x:bar></NsContainer>"#;
+fn scalar_enum_field_ns() {
+    let v = FieldNs {
+        attr: Foo::A,
+        inherited: Foo::B,
+        explicit: Foo::A,
+    };
+
+    let xml = r#"<FieldNs xmlns="URI" xmlns:x="OTHER" x:attr="A"><inherited>B</inherited><x:explicit>A</x:explicit></FieldNs>"#;
     assert_eq!(xml, to_string(&v).unwrap());
     assert_eq!(v, from_str(xml).unwrap());
 }
+
+const OTHER: &str = "OTHER";
 
 const DIDL: &str = "DIDL";
 const UPNP: &str = "UPNP";
@@ -56,11 +60,12 @@ struct DidlLite {
 #[derive(Debug, FromXml, PartialEq, ToXml)]
 #[xml(rename = "item", ns(DIDL))]
 struct UpnpItem {
+    #[xml(ns(UPNP))]
     class: Option<ObjectClass>,
 }
 
 #[derive(Debug, Clone, PartialEq, FromXml, ToXml)]
-#[xml(rename = "class", scalar, ns(UPNP, upnp = UPNP))]
+#[xml(rename = "class", scalar)]
 enum ObjectClass {
     #[xml(rename = "object.item.audioItem.musicTrack")]
     MusicTrack,

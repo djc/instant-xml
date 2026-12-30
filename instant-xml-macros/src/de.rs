@@ -52,6 +52,14 @@ fn deserialize_scalar_enum(
     data: &syn::DataEnum,
     meta: ContainerMeta<'_>,
 ) -> TokenStream {
+    if meta.ns.uri.is_some() || !meta.ns.prefixes.is_empty() {
+        return syn::Error::new(
+            input.span(),
+            "scalar enums cannot have namespace declarations",
+        )
+        .to_compile_error();
+    }
+
     let ident = &input.ident;
     let mut variants = TokenStream::new();
 
@@ -66,8 +74,6 @@ fn deserialize_scalar_enum(
         variants.extend(quote!(#serialize_as => #ident::#v_ident,));
     }
 
-    let default_namespace = meta.default_namespace();
-
     let generics = meta.xml_generics(BTreeSet::new());
     let (impl_generics, _, _) = generics.split_for_impl();
     let (_, ty_generics, where_clause) = input.generics.split_for_impl();
@@ -77,12 +83,9 @@ fn deserialize_scalar_enum(
         impl #impl_generics FromXml<'xml> for #ident #ty_generics #where_clause {
             #[inline]
             fn matches(id: ::instant_xml::Id<'_>, field: Option<::instant_xml::Id<'_>>) -> bool {
-                id == ::instant_xml::Id {
-                    ns: #default_namespace,
-                    name: match field {
-                        Some(fid) => fid.name,
-                        None => id.name,
-                    },
+                match field {
+                    Some(field) => id == field,
+                    None => id.ns.is_empty(),
                 }
             }
 

@@ -237,8 +237,10 @@ impl<'xml> Context<'xml> {
         self.attributes.clear();
         self.next = 0;
         self.pos += 1;
+        let start = self.pos;
         let (prefix, local) = self.qname()?;
         let mut level = Level {
+            name: &self.input[start..self.pos],
             local,
             prefix,
             default_ns: None,
@@ -310,6 +312,18 @@ impl<'xml> Context<'xml> {
 
     fn close(&mut self) -> Result<Node<'xml>, Error> {
         self.pos += 2;
+        // Fast path: the name of the innermost open element, directly followed by `>`
+        if let Some(level) = self.stack.last() {
+            let rest = &self.input.as_bytes()[self.pos..];
+            let name = level.name.as_bytes();
+            if rest.starts_with(name) && rest.get(name.len()) == Some(&b'>') {
+                self.pos += name.len() + 1;
+                let (prefix, local) = (level.prefix, level.local);
+                self.stack.pop();
+                return Ok(Node::Close { prefix, local });
+            }
+        }
+
         let (prefix, local) = self.qname()?;
         self.skip_spaces();
         self.expect(b'>')?;
@@ -952,6 +966,8 @@ pub struct Element<'xml> {
 
 #[derive(Debug)]
 struct Level<'xml> {
+    /// The qualified name, as expected in the end tag
+    name: &'xml str,
     local: &'xml str,
     prefix: Option<&'xml str>,
     default_ns: Option<&'xml str>,
@@ -1080,6 +1096,9 @@ mod tests {
             "<a><b></b>",
             "<a>x",
             "<a></b>",
+            "<a></ab>",
+            "<ab></a>",
+            "<a:b xmlns:a='urn:a'></b>",
             "</a>",
             "<a:b:c/>",
             "<:a/>",

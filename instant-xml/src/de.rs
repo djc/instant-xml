@@ -7,7 +7,7 @@ use std::ops::{Deref, DerefMut};
 use std::str::{self, FromStr};
 
 use crate::impls::{CowStrAccumulator, OptionAccumulator};
-use crate::{Accumulate, Error, FromXml, Id};
+use crate::{Accumulate, Error, FromXml, Id, valid_xml_character};
 
 /// XML deserializer for iterating over nodes in an element
 pub struct Deserializer<'cx, 'xml> {
@@ -900,11 +900,6 @@ enum DecodeState {
 /// Must fit the longest reference we accept: the widest numeric character references are
 /// `#x10FFFF` and `#1114111` (the maximum Unicode scalar value), both 8 bytes.
 const MAX_ENTITY_LEN: usize = 8;
-
-/// Valid character ranges per <https://www.w3.org/TR/xml/#NT-Char>
-fn valid_xml_character(c: &char) -> bool {
-    matches!(c, '\u{9}' | '\u{A}' | '\u{D}' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
-}
 
 /// An XML node during deserialization
 #[derive(Debug)]

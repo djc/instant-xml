@@ -11,7 +11,9 @@ use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use jiff::{Timestamp, civil};
 
 use crate::ser::Context;
-use crate::{Accumulate, Deserializer, Error, FromXml, Id, Kind, Serializer, ToXml};
+use crate::{
+    Accumulate, Deserializer, Error, FromXml, Id, Kind, Serializer, ToXml, valid_xml_character,
+};
 
 // Deserializer
 
@@ -574,6 +576,12 @@ fn encode(input: &str, attribute: bool) -> Result<Cow<'_, str>, Error> {
             // And whitespace in attribute values into spaces (section 3.3.3)
             '\n' if attribute => "&#xA;",
             '\t' if attribute => "&#x9;",
+            // Other characters that are not allowed in XML cannot be escaped either
+            c if !valid_xml_character(&c) => {
+                return Err(Error::UnexpectedValue(format!(
+                    "character {c:?} is not allowed in XML"
+                )));
+            }
             _ => continue,
         };
         result.push_str(input.get(last_end..start).unwrap());
@@ -1036,5 +1044,16 @@ mod tests {
         let input = "a\r\nb\rc\td";
         assert_eq!(encode(input, false).unwrap(), "a&#xD;\nb&#xD;c\td");
         assert_eq!(encode(input, true).unwrap(), "a&#xD;&#xA;b&#xD;c&#x9;d");
+    }
+
+    #[test]
+    fn encode_invalid() {
+        for input in ["a\u{1}b", "\u{b}", "\u{1f}", "\u{fffe}", "\u{ffff}"] {
+            assert!(encode(input, false).is_err(), "{input:?}");
+            assert!(encode(input, true).is_err(), "{input:?}");
+        }
+
+        let input = "\t\n \u{7f}\u{85}\u{fffd}\u{10000}";
+        assert_eq!(encode(input, false).unwrap(), input);
     }
 }

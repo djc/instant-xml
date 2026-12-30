@@ -45,3 +45,32 @@ fn inline() {
         Error::MissingValue("Inline::bar")
     );
 }
+
+#[derive(Debug, Eq, FromXml, PartialEq, ToXml)]
+struct BorrowedWrapper<'a> {
+    #[xml(borrow)]
+    inline: BorrowedInline<'a>,
+}
+
+#[derive(Debug, Eq, FromXml, PartialEq, ToXml)]
+#[xml(transparent)]
+struct BorrowedInline<'a> {
+    foo: Foo,
+    #[xml(borrow)]
+    bar: BorrowedBar<'a>,
+}
+
+#[derive(Debug, Eq, FromXml, PartialEq, ToXml)]
+struct BorrowedBar<'a> {
+    #[xml(borrow)]
+    s: Cow<'a, str>,
+}
+
+#[test]
+fn inline_borrowed() {
+    let xml = r#"<BorrowedWrapper><Foo><i>42</i></Foo><BorrowedBar><s>hello</s></BorrowedBar></BorrowedWrapper>"#;
+    let v = from_str::<BorrowedWrapper<'_>>(xml).unwrap();
+    assert_eq!(v.inline.foo, Foo { i: 42 });
+    assert!(matches!(v.inline.bar.s, Cow::Borrowed("hello")));
+    assert_eq!(xml, to_string(&v).unwrap());
+}

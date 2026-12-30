@@ -518,7 +518,7 @@ fn deserialize_inline_struct(
             const KIND: ::instant_xml::Kind = ::instant_xml::Kind::Element;
         }
 
-        #visibility struct #accumulator #xml_ty_generics #where_clause {
+        #visibility struct #accumulator #xml_impl_generics #where_clause {
             #acc_field_defs
         }
 

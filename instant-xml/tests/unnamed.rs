@@ -37,3 +37,11 @@ fn string_element() {
     assert_eq!(xml, to_string(&v).unwrap());
     assert_eq!(v, from_str(xml).unwrap());
 }
+
+#[test]
+fn empty_string_element() {
+    let v = StringElement(String::new(), Foo);
+    let xml = r#"<StringElement><Foo /></StringElement>"#;
+    assert_eq!(xml, to_string(&v).unwrap());
+    assert_eq!(v, from_str(xml).unwrap());
+}

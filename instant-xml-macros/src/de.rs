@@ -773,6 +773,8 @@ fn deserialize_tuple_struct(
             ) -> ::std::result::Result<(), ::instant_xml::Error> {
                 use ::instant_xml::Accumulate as _;
 
+                // A child element that was found where a scalar field expected its value
+                let mut pending = None::<::instant_xml::de::Node<'xml>>;
                 #declare_values
                 deserializer.ignore()?;
 
@@ -802,21 +804,56 @@ fn unnamed_field(
     let field_str = format!("{type_name}::{index}");
     declare_values.extend(quote!(
         let #name = match <#no_lifetime_type as ::instant_xml::FromXml>::KIND {
-            ::instant_xml::Kind::Element => match deserializer.next() {
-                Some(Ok(::instant_xml::de::Node::Open(data))) => {
-                    let mut nested = deserializer.nested(data);
-                    let mut value = <#no_lifetime_type as ::instant_xml::FromXml>::Accumulator::default();
-                    <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut value, #field_str, &mut nested)?;
-                    nested.ignore()?;
-                    value
+            ::instant_xml::Kind::Element => {
+                let node = match pending.take() {
+                    Some(node) => Some(Ok(node)),
+                    None => deserializer.next(),
+                };
+
+                match node {
+                    Some(Ok(::instant_xml::de::Node::Open(data))) => {
+                        let mut nested = deserializer.nested(data);
+                        let mut value = <#no_lifetime_type as ::instant_xml::FromXml>::Accumulator::default();
+                        <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut value, #field_str, &mut nested)?;
+                        nested.ignore()?;
+                        value
+                    }
+                    Some(Ok(node)) => return Err(::instant_xml::Error::UnexpectedNode(format!("{:?}", node))),
+                    Some(Err(e)) => return Err(e),
+                    None => return Err(::instant_xml::Error::MissingValue(#field_str)),
                 }
-                Some(Ok(node)) => return Err(::instant_xml::Error::UnexpectedNode(format!("{:?}", node))),
-                Some(Err(e)) => return Err(e),
-                None => return Err(::instant_xml::Error::MissingValue(#field_str)),
             }
             ::instant_xml::Kind::Scalar => {
+                let node = match pending.take() {
+                    Some(node) => Some(Ok(node)),
+                    None => loop {
+                        match deserializer.next() {
+                            Some(Ok(::instant_xml::de::Node::Attribute(_))) => continue,
+                            node => break node,
+                        }
+                    },
+                };
+
                 let mut value = <#no_lifetime_type as ::instant_xml::FromXml>::Accumulator::default();
-                <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut value, #field_str, deserializer)?;
+                match node {
+                    // The value is empty, and the child element is kept for the next field
+                    Some(Ok(node @ ::instant_xml::de::Node::Open(_))) => {
+                        let mut nested = deserializer.for_node(node);
+                        // Taking the node back out leaves `nested` exhausted
+                        if let Some(Ok(node)) = nested.next() {
+                            pending = Some(node);
+                        }
+
+                        <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut value, #field_str, &mut nested)?;
+                    }
+                    Some(Ok(node)) => {
+                        let mut nested = deserializer.for_node(node);
+                        <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut value, #field_str, &mut nested)?;
+                    }
+                    Some(Err(e)) => return Err(e),
+                    None => <#no_lifetime_type as ::instant_xml::FromXml>::deserialize(&mut value, #field_str, deserializer)?,
+                }
+
                 value
             }
         };

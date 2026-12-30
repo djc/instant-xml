@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- seed -->
+<Doc xmlns="urn:fuzz" xmlns:x="urn:fuzz:ext" id="1" x:style="fancy">
+  <title>a &amp; b &#x3c; &#99;</title>
+  <note><![CDATA[<raw>]]></note>
+  <x:flag>true</x:flag>
+  <Item name="one &quot;1&quot;">-42</Item>
+  <Group><style>plain</style><Item name="two"/><Group><style>fancy</style></Group></Group>
+  <other/>
+</Doc>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- seed -->
+<a:root xmlns:a="urn:a" xmlns="urn:b" a:id="1" xml:lang='en'>
+  text &amp; &lt;entities&gt; &#x41;&#66;
+  <child k="v &quot;q&quot;"/><![CDATA[<&>]]>
+  <é xmlns=""><a:leaf>]] ></a:leaf></é>
+</a:root>

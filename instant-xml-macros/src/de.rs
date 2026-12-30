@@ -233,13 +233,6 @@ fn deserialize_struct(
     fields: &syn::FieldsNamed,
     container_meta: ContainerMeta<'_>,
 ) -> TokenStream {
-    let mut namespaces_map = quote!(let mut namespaces_map = std::collections::HashMap::new(););
-    for (k, v) in container_meta.ns.prefixes.iter() {
-        namespaces_map.extend(quote!(
-            namespaces_map.insert(#k, #v);
-        ))
-    }
-
     // Varying values
     let mut elements_tokens = Tokens::default();
     let mut attributes_tokens = Tokens::default();
@@ -735,13 +728,6 @@ fn deserialize_tuple_struct(
     fields: &syn::FieldsUnnamed,
     container_meta: ContainerMeta<'_>,
 ) -> TokenStream {
-    let mut namespaces_map = quote!(let mut namespaces_map = std::collections::HashMap::new(););
-    for (k, v) in container_meta.ns.prefixes.iter() {
-        namespaces_map.extend(quote!(
-            namespaces_map.insert(#k, #v);
-        ))
-    }
-
     // Varying values
     let mut declare_values = TokenStream::new();
     let mut return_val = TokenStream::new();

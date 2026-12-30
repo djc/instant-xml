@@ -1,0 +1,26 @@
+<Doc xmlns="urn:fuzz" xmlns:x="urn:fuzz:ext" xmlns:o="urn:fuzz:other" id="2" label="l" initial="&#233;" on="1">
+  <title>t</title>
+  <alias>a</alias>
+  <tag>one</tag>
+  <tag/>
+  <owned-tag>two</owned-tag>
+  <ratio>-1.5e3</ratio>
+  <addr>::1</addr>
+  <sz>255</sz>
+  <level>mid</level>
+  <Pair>text<Marker/></Pair>
+  <Marker/>
+  <Number>-7</Number>
+  <leaf><v>NaN</v></leaf>
+  <First><i>1</i></First>
+  <Second><s>s</s></Second>
+  <o:Foreign plain="p" x:qualified="q">
+    <o:inner>i</o:inner>
+    <x:ext>9</x:ext>
+    <back>1</back>
+    <back>3</back>
+    <Foreign xmlns="urn:fuzz:other"/>
+  </o:Foreign>
+  <x:Forced a="a"><x:child>c</x:child><x:Forced/></x:Forced>
+  <Text o:lang="en"> some text </Text>
+</Doc>
